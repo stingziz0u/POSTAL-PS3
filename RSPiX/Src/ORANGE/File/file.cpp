@@ -490,6 +490,32 @@ extern const char *FindCorrectFile(const char *_pszName, const char *pszMode)
 	return finalname;
 }
 
+// Un fopen que falla en la PS3: al log con la ruta final, errno, si el
+// archivo existe y la memoria (sin esto, "could not open file" no dice
+// nada). Tope de 64 lineas.
+#include <errno.h>
+#include "ps3_log.h"
+#include "ps3_debug.h"
+
+static void PS3_LogOpenFailure(const char *pszName, const char *pszFlags)
+{
+	static int iCount = 0;
+	int iErr = errno;
+	if (iCount >= 64)
+		return;
+	iCount++;
+
+	const char *pszFinal = FindCorrectFile(pszName, pszFlags);
+	struct stat st;
+	int iStat = stat(pszFinal, &st);
+	ps3_logf("[file] fopen(\"%s\", \"%s\") fallo: errno %d (%s); stat %s, libre %d KB, malloc %d KB",
+		pszFinal, pszFlags, iErr, strerror(iErr),
+		iStat == 0 ? "ok" : "no existe",
+		PS3_FreeUserMemKB(), PS3_MallocUsedKB());
+	if (iStat == 0)
+		ps3_logf("[file]   (el archivo existe: %ld bytes)", (long)st.st_size);
+}
+
 #else	// !PLATFORM_PS3
 
 extern const char *FindCorrectFile(const char *_pszName, const char *pszMode)
@@ -786,6 +812,9 @@ int16_t RFile::Open(		// Returns 0 on success.
 						pszFileName, pszFlags, 
 						ms_apszEndian[endian]);
 #endif // FILE_VERBOSE
+#if defined(PLATFORM_PS3)
+				PS3_LogOpenFailure(pszFileName, pszFlags);
+#endif
 				sRes = -1;
 				}
 			}

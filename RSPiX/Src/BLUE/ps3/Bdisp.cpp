@@ -41,6 +41,7 @@
 
 #include "ps3_gpu.h"
 #include "ps3_log.h"
+#include "ps3_debug.h"
 
 //////////////////////////////////////////////////////////////////////////////
 // Module specific macros.
@@ -492,6 +493,8 @@ extern void rspPresentFrame(void)
 	GPU_BeginFrame();
 	GPU_DrawScreen(PalettedTexturePointer, -1, 0, 0, 0, 0);
 	GPU_EndFrame();
+
+	PS3_Debug_Frame();
 	}
 
 extern void rspUpdateDisplay(void)

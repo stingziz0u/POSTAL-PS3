@@ -156,7 +156,8 @@ PS3_CXX_SRCS := \
 
 PS3_C_SRCS := \
 	RSPiX/Src/BLUE/ps3/ps3_log.c \
-	RSPiX/Src/BLUE/ps3/ps3_pad.c
+	RSPiX/Src/BLUE/ps3/ps3_pad.c \
+	RSPiX/Src/BLUE/ps3/ps3_debug.c
 
 # ps3_gpu.c va aparte: -O1 -fno-inline (los stubs de syscall de PSL1GHT no
 # sobreviven al inlining agresivo, 4.2).
@@ -198,6 +199,12 @@ DEFINES := -DPLATFORM_UNIX -DPLATFORM_PS3 -DLOCALE=US -DTARGET=POSTAL_2015 \
 	-DALLOW_TWINSTICK -DNDEBUG -D_NDEBUG \
 	-DPS3_APPID=\"$(APPID)\" -DPS3_PATCHLEVEL=$(PATCHLEVEL)
 
+# Build de desarrollo por defecto (ver mas abajo, FTRACE_OBJS).
+PS3_DEBUG ?= 1
+ifeq ($(PS3_DEBUG),1)
+DEFINES += -DPS3_DEBUG
+endif
+
 BASEFLAGS := $(MACHDEP) -O2 -fsigned-char -MMD -MP $(DEFINES) $(INCLUDES)
 
 # El motor es codigo de 1997 con sus avisos: se silencian como en Linux.
@@ -211,6 +218,18 @@ ENGINE_CXXFLAGS := $(BASEFLAGS) $(CXXFLAGS_INIT) -w
 FASTTOC_DIRS := RSPiX/Src/GREEN/BLiT RSPiX/Src/GREEN/3D RSPiX/Src/GREEN/Mix
 MINTOC_OBJS  := $(filter-out $(foreach d,$(FASTTOC_DIRS),$(OBJDIR)/$(d)/%),$(ENGINE_OBJS))
 $(MINTOC_OBJS): ENGINE_CXXFLAGS += -mminimal-toc
+
+#----------------------------------------------------------------------------
+# Build de desarrollo (por defecto): rastro de crash (ps3_debug.c, 3.201).
+# El codigo del juego, WishPiX y ORANGE van con -finstrument-functions; el
+# blit, el 3D y el mezclador no (corren todo el frame). Para el release:
+#   make -C ps3 PS3_DEBUG=0
+#----------------------------------------------------------------------------
+ifeq ($(PS3_DEBUG),1)
+FTRACE_OBJS := $(addprefix $(OBJDIR)/,$(GAME_SRCS:.cpp=.o) $(WISHPIX_SRCS:.cpp=.o)) \
+	$(filter $(OBJDIR)/RSPiX/Src/ORANGE/%,$(ENGINE_OBJS))
+$(FTRACE_OBJS): ENGINE_CXXFLAGS += -finstrument-functions
+endif
 # Nuestro codigo con avisos, que son los que importan.
 PS3_CXXFLAGS    := $(BASEFLAGS) $(CXXFLAGS_INIT) -Wall -Wno-unused-variable -Wno-unused-function
 PS3_CFLAGS      := $(BASEFLAGS) -std=gnu99 -Wall -Wno-unused-variable -Wno-unused-function
@@ -222,7 +241,7 @@ LIBS := -lgcm_sys -lrsx -lsysutil -lio -laudio -lnet -lrt -llv2 -lm
 #----------------------------------------------------------------------------
 # Reglas
 #----------------------------------------------------------------------------
-.PHONY: all clean verify check-toolchain check-toc
+.PHONY: all clean verify check-toolchain check-toc crash
 
 all: $(TARGET).pkg
 	@cp $(TARGET).gnpdrm.pkg $(OUT_PKG)
@@ -276,7 +295,7 @@ check-toc:
 # vacia, que es lo unico que el usuario llena por FTP con sus datos.
 #----------------------------------------------------------------------------
 $(PKGFILES)/USRDIR/VERSION.TXT: $(CURDIR)/PATCHLEVEL
-	@mkdir -p $(PKGFILES)/USRDIR/res
+	@mkdir -p $(PKGFILES)/USRDIR/res $(PKGFILES)/USRDIR/title
 	@echo "Postal-PS3 patch $(PATCHLEVEL) -- `date +%Y-%m-%d\ %H:%M`" > $@
 
 $(ICON0):
@@ -295,6 +314,13 @@ verify:
 	@echo "arbol: patch $(PATCHLEVEL)"
 	@if [ -f $(PKGFILES)/USRDIR/VERSION.TXT ]; then echo "PKG:   `cat $(PKGFILES)/USRDIR/VERSION.TXT`"; else echo "PKG:   (sin armar)"; fi
 	@if [ -f $(OUT_PKG) ]; then ls -la $(OUT_PKG); fi
+
+# Nombres para las direcciones de un [crash] del log (build con PS3_DEBUG=1,
+# el mismo .elf que se instalo):
+#   make -C ps3 crash LOG=/mnt/c/Users/Ren/Downloads/postal_log.txt
+crash:
+	@if [ -z "$(LOG)" ]; then echo "uso: make -C ps3 crash LOG=ruta/al/postal_log.txt"; exit 1; fi
+	@python3 $(CURDIR)/tools/crashaddr.py $(TARGET).elf "$(LOG)" | ppu-c++filt
 
 check-toolchain:
 	@echo "PS3DEV   = $(PS3DEV)"

@@ -52,6 +52,7 @@
 #include "ps3_pad.h"
 #include "ps3_gpu.h"
 #include "ps3_font.h"
+#include "ps3_debug.h"
 
 // El loader lee esta seccion del ELF para el stack del hilo primario (3.18).
 SYS_PROCESS_PARAM(1001, 0x100000);
@@ -198,6 +199,8 @@ static int DataPresent(void)
 		PS3_USRDIR "/POSTAL.INI",
 		PS3_USRDIR "/res/game/game.sak",
 		PS3_USRDIR "/res/shell/shell.sak",
+		PS3_USRDIR "/res/cutscene/abstract.bmp",
+		PS3_USRDIR "/title/logo2.bmp",
 		};
 	int i, iOk = 1;
 
@@ -311,12 +314,16 @@ extern int postal_main(int argc, char** argv);	// main.cpp
 static int ms_argc = 0;
 static char** ms_argv = NULL;
 static int ms_iGameResult = 0;
+static volatile int ms_iGameReturned = 0;	// postal_main volvio por su camino
 
 static void GameThread(void* pArg)
 	{
 	(void)pArg;
-	ps3_log("[main] hilo del juego: entrando a postal_main");
+	PS3_Debug_ThreadStart(GAME_STACK_SIZE);
+	ps3_logf("[main] hilo del juego: entrando a postal_main (libre %d KB, malloc %d KB)",
+		PS3_FreeUserMemKB(), PS3_MallocUsedKB());
 	ms_iGameResult = postal_main(ms_argc, ms_argv);
+	ms_iGameReturned = 1;
 	ps3_logf("[main] postal_main volvio (%d)", ms_iGameResult);
 	sysThreadExit(0);
 	}
@@ -345,10 +352,10 @@ int main(int argc, char** argv)
 			{
 			"The game data was not found.",
 			"",
-			"Copy the \"res\" folder of your POSTAL install",
-			"(Steam: POSTAL, the free version, or POSTAL Classic)",
-			"to:",
-			"  /dev_hdd0/game/" PS3_APPID "/USRDIR/res",
+			"Copy the \"res\" and \"title\" folders of your POSTAL",
+			"install (Steam: POSTAL, the free version, or POSTAL",
+			"Classic) to:",
+			"  /dev_hdd0/game/" PS3_APPID "/USRDIR/",
 			"",
 			"Details: USRDIR/postal_log.txt",
 			"",
@@ -380,7 +387,16 @@ int main(int argc, char** argv)
 		return 0;
 		}
 
-	sysThreadJoin(tid, &u64Exit);
+	s32 sJoin = sysThreadJoin(tid, &u64Exit);
+
+	// En la PS3 un crash del hilo del juego no mata el proceso: el join
+	// vuelve y el main thread puede dejar el rastro en el log (3.201).
+	if (!ms_iGameReturned)
+		{
+		ps3_logf("[main] EL HILO DEL JUEGO MURIO (join=%d, exit=0x%llx)",
+			(int)sJoin, (unsigned long long)u64Exit);
+		PS3_Debug_Dump("murio el hilo del juego");
+		}
 
 	// rspKillBlue() ya apago todo si el juego salio por su camino; si no
 	// (error de arranque antes de rspInitBlue), se apaga aca. Todo es

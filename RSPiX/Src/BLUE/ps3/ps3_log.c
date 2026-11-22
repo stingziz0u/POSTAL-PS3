@@ -39,15 +39,25 @@ static void log_lock_init(void)
     s_lmtx_ok = (sysMutexCreate(&s_lmtx, &a) == 0);
 }
 
-#define LOG_LOCK()   do { if (s_lmtx_ok) sysMutexLock(s_lmtx, 0); } while (0)
-#define LOG_UNLOCK() do { if (s_lmtx_ok) sysMutexUnlock(s_lmtx); } while (0)
+/* Con timeout: si el hilo del juego murio con el lock tomado, el main
+ * thread igual tiene que poder escribir (se escribe sin lock). */
+#define LOG_LOCK()   int log_locked_ = (s_lmtx_ok && sysMutexLock(s_lmtx, 500 * 1000) == 0)
+#define LOG_UNLOCK() do { if (log_locked_) sysMutexUnlock(s_lmtx); } while (0)
 
 void ps3_log_init(void)
 {
     if (s_log) return;
 
     log_lock_init();
+
+    /* Vaciar y reabrir en modo "a": el volcado de un crash (ps3_debug.c)
+     * escribe con su propio FILE, y lo que venga despues va al final en
+     * vez de pisarlo. */
     s_log = fopen(PS3_LOG_FILE, "w");
+    if (s_log) {
+        fclose(s_log);
+        s_log = fopen(PS3_LOG_FILE, "a");
+    }
 
     /* Si el USRDIR fallara no hay nada mas que hacer: se sigue sin log. */
     if (s_log) {
