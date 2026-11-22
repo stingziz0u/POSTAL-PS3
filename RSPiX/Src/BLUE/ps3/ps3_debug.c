@@ -55,7 +55,7 @@ int NO_TRACE PS3_MallocUsedKB(void)
 #ifdef PS3_DEBUG
 
 #define NCRUMBS     128
-#define NFTRACE     65536       /* potencia de dos */
+#define NFTRACE     262144      /* potencia de dos (1 MB) */
 #define WATCHDOG_S  20
 
 typedef struct

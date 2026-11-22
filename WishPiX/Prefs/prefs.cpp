@@ -285,8 +285,15 @@ int16_t RPrefs::Read()		// Returns 0 if successfull, non-zero otherwise
 
 						// Remove newline (if any) from end of line
 						int16_t len = strlen(pszFixedLine);
-						if (pszFixedLine[len - 1] == '\n')
-							pszFixedLine[len - 1] = '\0';
+						if (len > 0 && pszFixedLine[len - 1] == '\n')
+							pszFixedLine[--len] = '\0';
+
+						// Postal-PS3: un archivo de Windows (CR/LF) leido fuera de
+						// Windows deja el '\r' al final de la linea: el modo texto
+						// solo lo saca en Windows. Sin esto, cada valor termina en
+						// '\r' ("res/cutscene/abstract.bmp\r" no existe).
+						if (len > 0 && pszFixedLine[len - 1] == '\r')
+							pszFixedLine[--len] = '\0';
 
 						// Find first non-space char
 						char* pszToken = pszFixedLine;

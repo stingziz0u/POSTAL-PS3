@@ -5,7 +5,7 @@
  * sigue vivo en sysThreadJoin y puede volcar al log:
  *   - crumbs: anillo de 128 {tag, valor, frame, direccion} en memoria;
  *   - ftrace: -finstrument-functions en el codigo del juego, anillo de
- *     65536 entradas/salidas del hilo del juego; el volcado reconstruye las
+ *     262144 entradas/salidas del hilo del juego; el volcado reconstruye las
  *     llamadas abiertas (= el stack al morir);
  *   - watchdog: si no se dibuja un frame en 20 s, vuelca igual (cuelgue).
  * make -C ps3 crash LOG=... le pone nombre a las direcciones.

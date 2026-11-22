@@ -228,7 +228,10 @@ $(MINTOC_OBJS): ENGINE_CXXFLAGS += -mminimal-toc
 ifeq ($(PS3_DEBUG),1)
 FTRACE_OBJS := $(addprefix $(OBJDIR)/,$(GAME_SRCS:.cpp=.o) $(WISHPIX_SRCS:.cpp=.o)) \
 	$(filter $(OBJDIR)/RSPiX/Src/ORANGE/%,$(ENGINE_OBJS))
-$(FTRACE_OBJS): ENGINE_CXXFLAGS += -finstrument-functions
+# Sin las plantillas de libstdc++ (std::wstring y compania): llenan el
+# anillo con miles de llamadas cortas y tapan las del juego.
+$(FTRACE_OBJS): ENGINE_CXXFLAGS += -finstrument-functions \
+	-finstrument-functions-exclude-file-list=include/c++/
 endif
 # Nuestro codigo con avisos, que son los que importan.
 PS3_CXXFLAGS    := $(BASEFLAGS) $(CXXFLAGS_INIT) -Wall -Wno-unused-variable -Wno-unused-function
