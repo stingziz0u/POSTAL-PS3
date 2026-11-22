@@ -87,6 +87,10 @@ extern int32_t macReserveMemBytes;
 ////////////////////////////////////////////////////////////////////////////////
 
 #if defined(PLATFORM_PS3)
+	// PS3: si no es NULL, se llama antes de salir desde el XMB (el juego
+	// guarda su configuracion). Lo registra game.cpp.
+	extern void (*g_pfnPS3SaveOnExit)(void);
+
 	// PS3: TRACE() va al log del USRDIR (con tope de lineas, ver ps3_log.c) y
 	// un ASSERT() que falla queda registrado pero NO corta el juego: la
 	// version de PC se publico sin asserts, asi que abortar aca seria un

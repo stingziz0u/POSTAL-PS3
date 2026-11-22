@@ -201,6 +201,43 @@ static U8			ms_au8UnmappableKeys[]	=
 //////////////////////////////////////////////////////////////////////////////
 // Called to setup an input settings menu.
 //////////////////////////////////////////////////////////////////////////////
+#if defined(PLATFORM_PS3)
+//////////////////////////////////////////////////////////////////////////////
+// Postal-PS3: el menu del mando muestra solo lo que sirve con twin-stick (el
+// stick izquierdo mueve y el derecho apunta). Fuera: girar, avanzar y
+// retroceder, strafe, correr y disparar en 4 direcciones, que son del
+// teclado. Cada item recuerda su funcion en m_ulUserData, asi que el orden
+// del menu no tiene que ser el de la tabla.
+//////////////////////////////////////////////////////////////////////////////
+static const int16_t ms_asPs3JoyFuncs[] =
+	{
+	CInputSettings::Fire,
+	CInputSettings::Duck,
+	CInputSettings::NextWeapon,
+	CInputSettings::PrevWeapon,
+	CInputSettings::Revive,
+	CInputSettings::Execute,
+	CInputSettings::NextMap,
+	CInputSettings::Suicide,
+	CInputSettings::Up,
+	CInputSettings::Down,
+	CInputSettings::MoveLeft,
+	CInputSettings::MoveRight,
+	CInputSettings::Weapon0,
+	CInputSettings::Weapon1,
+	CInputSettings::Weapon2,
+	CInputSettings::Weapon3,
+	CInputSettings::Weapon4,
+	CInputSettings::Weapon5,
+	CInputSettings::Weapon6,
+	CInputSettings::Weapon7,
+	CInputSettings::Weapon8,
+	CInputSettings::Weapon9,
+	CInputSettings::Weapon10,
+	};
+#define PS3_NUM_JOY_ITEMS	((int16_t)(sizeof(ms_asPs3JoyFuncs) / sizeof(ms_asPs3JoyFuncs[0])))
+#endif
+
 extern int16_t InputSettingsDlg_InitMenu(	// Returns 0 on success.
 	Menu* pmenu)									// In:  Menu to setup.
 	{
@@ -242,10 +279,22 @@ extern int16_t InputSettingsDlg_InitMenu(	// Returns 0 on success.
 	// Cell height doesn't matter since it is set by the GUIs themselves.
 	RGuiItem::ms_print.SetFont(FONT_HEIGHT, &g_fontBig);
 
-	for (sInputIndex = 0; sInputIndex < CInputSettings::NumInputFunctions && sRes == 0; sInputIndex++)
+	int16_t	sNumItems	= CInputSettings::NumInputFunctions;
+#if defined(PLATFORM_PS3)
+	if (bIsJoystick)
+		sNumItems	= PS3_NUM_JOY_ITEMS;
+#endif
+
+	for (sInputIndex = 0; sInputIndex < sNumItems && sRes == 0; sInputIndex++)
 		{
+		// Funcion de este item (en PS3, la de la lista de arriba).
+		int16_t	sFunc	= sInputIndex;
+#if defined(PLATFORM_PS3)
+		if (bIsJoystick)
+			sFunc	= ms_asPs3JoyFuncs[sInputIndex];
+#endif
 		// Set text describing input function for this menu item.
-		pmenu->ami[sInputIndex].pszText	= CInputSettings::ms_ainputinfo[sInputIndex].pszDescription;
+		pmenu->ami[sInputIndex].pszText	= CInputSettings::ms_ainputinfo[sFunc].pszDescription;
 		// Enable item.
 		pmenu->ami[sInputIndex].sEnabled	= TRUE;
 		// Load GUI for input method description.
@@ -257,13 +306,13 @@ extern int16_t InputSettingsDlg_InitMenu(	// Returns 0 on success.
 			pmenu->ami[sInputIndex].pgui	= pgui;
 			// Set the GUIs text to the corresponding input description and recompose.
 			if (bIsJoystick)
-				pgui->SetText("%s", papszInputDescriptions[JoyBitfieldToIndex(pasPlayInputs[sInputIndex])]);
+				pgui->SetText("%s", papszInputDescriptions[JoyBitfieldToIndex(pasPlayInputs[sFunc])]);
 			else if (pmenu->u32Id == MOUSE_MENU_ID)
-				pgui->SetText("%s", papszInputDescriptions[MouseBitfieldToIndex(pasPlayInputs[sInputIndex])]);
+				pgui->SetText("%s", papszInputDescriptions[MouseBitfieldToIndex(pasPlayInputs[sFunc])]);
 			else
-				pgui->SetText("%s", papszInputDescriptions[pasPlayInputs[sInputIndex]]);
+				pgui->SetText("%s", papszInputDescriptions[pasPlayInputs[sFunc]]);
 			// Remember associated input function index.
-			pgui->m_ulUserData	= sInputIndex;
+			pgui->m_ulUserData	= sFunc;
 			// TEMP until the GUI editor can setup shadow text.
 //			pgui->m_sTextEffects	= RGuiItem::Shadow;
 //			pgui->m_u32TextColor			= GetCurrentMenuBox()->m_u32TextColor;
@@ -289,6 +338,12 @@ extern int16_t InputSettingsDlg_InitMenu(	// Returns 0 on success.
 	// Next item please.
 	sInputIndex++;
 
+#if defined(PLATFORM_PS3)
+	// Un solo "Restaurar": el de los controles "viejos" es de teclado.
+	ms_sResetItemOld = -100;
+	if (!bIsJoystick)
+#endif
+	{
 	// Remember the reset item index.
 	ms_sResetItemOld = sInputIndex;
 
@@ -299,6 +354,13 @@ extern int16_t InputSettingsDlg_InitMenu(	// Returns 0 on success.
 
 	// Next item please.
 	sInputIndex++;
+	}
+
+#if defined(PLATFORM_PS3)
+	// El item que sigue es el "volver" (texto vacio): que no quede
+	// habilitado de una inicializacion anterior.
+	pmenu->ami[sInputIndex].pszText	= NULL;
+#endif
 
 	// Make the back the cancel item.
 	pmenu->menuautoitems.sCancelItem	= sInputIndex;
@@ -318,6 +380,11 @@ extern int16_t InputSettingsDlg_KillMenu(	// Returns 0 on success.
 	// Delete the loaded GUIs.
 	for (sInputIndex = 0; sInputIndex < CInputSettings::NumInputFunctions && sRes == 0; sInputIndex++)
 		{
+#if defined(PLATFORM_PS3)
+		// El menu del mando de PS3 tiene menos items que funciones.
+		if (pmenu->ami[sInputIndex].pgui == NULL)
+			continue;
+#endif
 		// Clean up the GUI.
 		rspReleaseResourceInstance(&g_resmgrShell, &pmenu->ami[sInputIndex].pgui);
 		}
@@ -410,6 +477,24 @@ void InputSettingsDlg_Choice(	// Returns nothing.
 
 				int16_t	sInputIndex;
 				RGuiItem*	pgui;
+#if defined(PLATFORM_PS3)
+				if (pmenu->u32Id == JOYSTICK_MENU_ID && sError == 0)
+					{
+					// Todas las funciones a su default; despues, el texto de
+					// cada item segun la funcion que recuerda.
+					for (sInputIndex = 0; sInputIndex < CInputSettings::NumInputFunctions; sInputIndex++)
+						pasPlayInputs[sInputIndex] = CInputSettings::ms_ainputinfo[sInputIndex].sDefJoyButtons;
+					for (sInputIndex = 0; sInputIndex < ms_sResetItem; sInputIndex++)
+						{
+						pgui	= pmenu->ami[sInputIndex].pgui;
+						if (pgui == NULL)
+							continue;
+						pgui->SetText("%s", g_apszJoyButtonDescriptions[JoyBitfieldToIndex(pasPlayInputs[pgui->m_ulUserData])]);
+						pgui->Compose();
+						}
+					sError = -1;	// ya esta: no hacer el loop de abajo
+					}
+#endif
 				for (sInputIndex = 0; sInputIndex < CInputSettings::NumInputFunctions && sError == 0; sInputIndex++)
 					{
 					pgui	= pmenu->ami[sInputIndex].pgui;

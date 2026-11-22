@@ -109,79 +109,83 @@ static void calcAxis(int16_t val, U32 *bits, const U32 posbit, const U32 negbit)
 
 #if defined(ALLOW_TWINSTICK)
 
-// Igual que GetAxesNew() de la version de SDL: deadzone radial por stick.
+// Twin-stick (Postal-PS3). Cambios respecto de la version de SDL, que en
+// el DualShock 3 se notaban jugando:
+//
+//  - Zona muerta RADIAL por stick (la de SDL miraba cada eje por separado:
+//    con un eje en el centro exacto, el otro tenia que pasar el 25% solo).
+//    Fuera de la zona, la magnitud se reescala a 0..1, asi el empuje suave
+//    camina despacio en vez de arrancar al 25%.
+//  - El angulo se calcula SIEMPRE que el stick esta fuera de la zona. El
+//    original solo lo calculaba si el eje X no era cero ("//!! FIXME"); con
+//    X justo en el centro (el DS3 da 128 exacto muy seguido) el angulo
+//    quedaba en 0 = derecha: empujar abajo caminaba a la derecha, y el stick
+//    derecho apuntando arriba/abajo disparaba a la derecha.
+
+#define PS3_MOVE_DEADZONE	0.20	// fraccion del recorrido
+#define PS3_AIM_DEADZONE	0.25
+
+static double ms_dMoveMag = 0.0;		// 0..1 ya reescalada
+static double ms_dMoveAngle = 0.0;
+static double ms_dAimMag = 0.0;
+static double ms_dAimAngle = 0.0;
+
+static inline double GetStickAngle(double dX, double dY)	// Y positivo = abajo
+	{
+	// Grados como los espera dude.cpp: 0 = derecha, 90 = arriba.
+	return atan2(-dY, dX) * 180.0 / PS3_PI;
+	}
+
+// Lee un stick crudo (0..255) y deja magnitud reescalada y angulo.
+static void ReadStick(int iRawX, int iRawY, double dDeadzone,
+	double* pdMag, double* pdAngle, int16_t* psX, int16_t* psY)
+	{
+	double dX = (iRawX - 128) / 127.0;
+	double dY = (iRawY - 128) / 127.0;
+	if (dX > 1.0) dX = 1.0;
+	if (dX < -1.0) dX = -1.0;
+	if (dY > 1.0) dY = 1.0;
+	if (dY < -1.0) dY = -1.0;
+
+	double dMag = sqrt(dX * dX + dY * dY);
+	if (dMag <= dDeadzone)
+		{
+		*pdMag = 0.0;
+		*psX = *psY = 0;
+		return;
+		}
+
+	double dScaled = (dMag - dDeadzone) / (1.0 - dDeadzone);
+	if (dScaled > 1.0) dScaled = 1.0;	// las diagonales del DS3 pasan de 1
+
+	*pdMag = dScaled;
+	*pdAngle = GetStickAngle(dX, dY);
+	// Para quien todavia mire los ejes (rango de SDL), en la direccion real.
+	*psX = (int16_t)(dX / dMag * dScaled * 32767.0);
+	*psY = (int16_t)(dY / dMag * dScaled * 32767.0);
+	}
+
 static void GetAxesNew(int16_t* out_axis_MoveUpDown, int16_t* out_axis_MoveLeftRight,
 	int16_t* out_axis_FireUpDown, int16_t* out_axis_FireLeftRight)
 	{
-#define DEADZONE_PERCENT 25.f
-	const int16_t deadzone = (int16_t)(32767.0f * (DEADZONE_PERCENT / 100.0f));
-
-	int16_t axis_MoveUpDown = StickToSdl(PS3_Pad_RawLeftY());
-	int16_t axis_MoveLeftRight = StickToSdl(PS3_Pad_RawLeftX());
-	int16_t axis_FireUpDown = StickToSdl(PS3_Pad_RawRightY());
-	int16_t axis_FireLeftRight = StickToSdl(PS3_Pad_RawRightX());
-
-	if (axis_MoveUpDown < deadzone && axis_MoveUpDown > -deadzone && axis_MoveLeftRight < deadzone && axis_MoveLeftRight > -deadzone)
-		{
-		axis_MoveUpDown = 0;
-		axis_MoveLeftRight = 0;
-		}
-
-	if (axis_FireUpDown < deadzone && axis_FireUpDown > -deadzone && axis_FireLeftRight < deadzone && axis_FireLeftRight > -deadzone)
-		{
-		axis_FireUpDown = 0;
-		axis_FireLeftRight = 0;
-		}
-
-	if (out_axis_MoveUpDown) *out_axis_MoveUpDown = axis_MoveUpDown;
-	if (out_axis_MoveLeftRight) *out_axis_MoveLeftRight = axis_MoveLeftRight;
-	if (out_axis_FireUpDown) *out_axis_FireUpDown = axis_FireUpDown;
-	if (out_axis_FireLeftRight) *out_axis_FireLeftRight = axis_FireLeftRight;
-	}
-
-static inline double GetStickAngle(int32_t axis_X, int32_t axis_Y)
-	{
-	double d_Angle = 0.f;
-	if (axis_X != 0)
-		{
-		d_Angle = atan((double)-axis_Y / (double)axis_X) * 180.f / PS3_PI;
-		if (axis_X < 0)
-			d_Angle -= 180.f;
-		}
-	else if (axis_Y < 0)
-		d_Angle = 90.f;
-	else if (axis_Y > 0)
-		d_Angle = -90.f;
-	else
-		d_Angle = 0;
-
-	return d_Angle;
+	ReadStick(PS3_Pad_RawLeftX(), PS3_Pad_RawLeftY(), PS3_MOVE_DEADZONE,
+		&ms_dMoveMag, &ms_dMoveAngle, out_axis_MoveLeftRight, out_axis_MoveUpDown);
+	ReadStick(PS3_Pad_RawRightX(), PS3_Pad_RawRightY(), PS3_AIM_DEADZONE,
+		&ms_dAimMag, &ms_dAimAngle, out_axis_FireLeftRight, out_axis_FireUpDown);
 	}
 
 extern void GetDudeVelocity(double* d_Velocity, double* d_Angle)
 	{
-	int16_t axis_MoveUpDown = ms_ajsCurr[0].axis_MoveUpDown;
-	int16_t axis_MoveLeftRight = ms_ajsCurr[0].axis_MoveLeftRight;
-
-	*d_Velocity = sqrt(pow(axis_MoveUpDown, 2) + pow(axis_MoveLeftRight, 2)) / 32768.f;
-	if (axis_MoveLeftRight != 0)
-		*d_Angle = GetStickAngle(axis_MoveLeftRight, axis_MoveUpDown);
-	else
-		*d_Angle = 0.f; //!! FIXME (igual que en la version de SDL)
+	*d_Velocity = ms_dMoveMag;
+	*d_Angle = (ms_dMoveMag > 0.0) ? ms_dMoveAngle : 0.0;
 	}
 
 extern bool GetDudeFireAngle(double* d_Angle)
 	{
-	int16_t axis_FireUpDown = ms_ajsCurr[0].axis_FireUpDown;
-	int16_t axis_FireLeftRight = ms_ajsCurr[0].axis_FireLeftRight;
-
-	if (axis_FireLeftRight != 0)
-		*d_Angle = GetStickAngle(axis_FireLeftRight, axis_FireUpDown);
-	else if (axis_FireUpDown != 0)
-		*d_Angle = 0.f; //!! FIXME (igual que en la version de SDL)
-	else
+	if (ms_dAimMag <= 0.0)
 		return false;
 
+	*d_Angle = ms_dAimAngle;
 	return true;
 	}
 
@@ -208,7 +212,14 @@ extern void rspUpdateJoy(int16_t sJoy)
 	// Como SDL_GameControllerUpdate(): leer el mando ahora.
 	PS3_Pad_Frame();
 	if (!PS3_Pad_Connected())
+		{
+#if defined(ALLOW_TWINSTICK)
+		// Sin mando, el personaje se queda quieto (no sigue con el ultimo
+		// empuje).
+		ms_dMoveMag = ms_dAimMag = 0.0;
+#endif
 		return;
+		}
 
 #if defined(ALLOW_TWINSTICK)
 	GetAxesNew(&ms_ajsCurr[sJoy].axis_MoveUpDown, &ms_ajsCurr[sJoy].axis_MoveLeftRight,

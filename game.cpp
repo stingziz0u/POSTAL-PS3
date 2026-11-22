@@ -963,6 +963,15 @@ static void EnumExistingSaveGames(Menu *menu)
 // this function is called.
 //
 ////////////////////////////////////////////////////////////////////////////////
+#if defined(PLATFORM_PS3)
+// Lo llama la capa de PS3 (Bmain.cpp) al salir desde el XMB.
+static void PS3_SavePrefsOnExit(void)
+	{
+	if (CSettings::SavePrefs(g_pszPrefFileName) != 0)
+		TRACE("PS3_SavePrefsOnExit(): no se pudo guardar %s\n", g_pszPrefFileName);
+	}
+#endif
+
 extern void TheGame(void)
 	{
 	int16_t sResult = 0;
@@ -1014,6 +1023,12 @@ extern void TheGame(void)
 	// Read all settings from preference file
 	sResult = CSettings::LoadPrefs(g_pszPrefFileName);
 	RFile file;
+
+#if defined(PLATFORM_PS3)
+	// Salir desde el XMB corta el juego donde este: que antes guarde la
+	// configuracion (botones, volumenes, opciones) como al salir del menu.
+	g_pfnPS3SaveOnExit	= PS3_SavePrefsOnExit;
+#endif
 
 	if (sResult == 0)
 		{

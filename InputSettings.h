@@ -157,7 +157,10 @@ class CInputSettings : CSettings
 			char*	pszSaveName;		// Name for INI.
 			U8		u8DefaultKey;		// Default rspScanKeys val (RSP_SK_*).
 			int16_t	sDefMouseButtons;	// Default rspGetMouse psButtons mask (MouseButtons).
-			int16_t	sDefJoyButtons;	// Default rspGetJoyState buttons mask (JoyButtons).
+			U32	sDefJoyButtons;	// Default rspGetJoyState buttons mask (JoyButtons).
+										// (Postal-PS3: era int16_t; RSP_JOY_BUT_16/17
+										// (L2/R2) no entraban: R2 quedaba en 0 y L2 en
+										// -32768, que en U32 prendia todos los bits altos.)
 			} InputInfo;
 
 

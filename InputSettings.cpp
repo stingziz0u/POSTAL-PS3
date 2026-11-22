@@ -225,18 +225,78 @@ CInputSettings::InputInfo	CInputSettings::ms_ainputinfo[CInputSettings::NumInput
 // Functions.
 //////////////////////////////////////////////////////////////////////////////
 
+#if defined(PLATFORM_PS3)
+//////////////////////////////////////////////////////////////////////////////
+// Postal-PS3: layout del DualShock 3 (twin-stick).
+//
+//	Stick izq. / cruceta = moverse	Stick der. = apuntar
+//	R2 = disparar		L2 = agacharse
+//	R1 / L1 = arma siguiente / anterior
+//	Cruz = revivir (Rejuvenate)	Cuadrado = ejecutar
+//	Circulo = siguiente nivel		Triangulo = guardar el arma
+//	Select = suicidio (no es un boton que se apriete sin querer)
+//	Start = pausa (fijo)
+//
+// PS3_JOY_LAYOUT: si el POSTAL.INI tiene un layout guardado de una version
+// anterior, se reemplaza por este (y despues el usuario lo cambia a gusto).
+//////////////////////////////////////////////////////////////////////////////
+#define PS3_JOY_LAYOUT	1
+
+static void Ps3SetJoyDefaults(CInputSettings::InputInfo* pinfo)
+	{
+	for (int i = 0; i < CInputSettings::NumInputFunctions; i++)
+		pinfo[i].sDefJoyButtons = 0;
+
+	pinfo[CInputSettings::Up].sDefJoyButtons			= RSP_JOY_BUT_12;	// cruceta
+	pinfo[CInputSettings::Down].sDefJoyButtons			= RSP_JOY_BUT_13;
+	pinfo[CInputSettings::MoveLeft].sDefJoyButtons		= RSP_JOY_BUT_14;
+	pinfo[CInputSettings::MoveRight].sDefJoyButtons		= RSP_JOY_BUT_15;
+	pinfo[CInputSettings::Fire].sDefJoyButtons			= RSP_JOY_BUT_17;	// R2
+	pinfo[CInputSettings::Duck].sDefJoyButtons			= RSP_JOY_BUT_16;	// L2
+	pinfo[CInputSettings::Revive].sDefJoyButtons		= RSP_JOY_BUT_1;	// Cruz
+	pinfo[CInputSettings::Execute].sDefJoyButtons		= RSP_JOY_BUT_3;	// Cuadrado
+	pinfo[CInputSettings::NextMap].sDefJoyButtons		= RSP_JOY_BUT_2;	// Circulo
+	pinfo[CInputSettings::Weapon0].sDefJoyButtons		= RSP_JOY_BUT_4;	// Triangulo
+	pinfo[CInputSettings::Suicide].sDefJoyButtons		= RSP_JOY_BUT_5;	// Select
+	pinfo[CInputSettings::NextWeapon].sDefJoyButtons	= RSP_JOY_BUT_11;	// R1
+	pinfo[CInputSettings::PrevWeapon].sDefJoyButtons	= RSP_JOY_BUT_10;	// L1
+
+	// Nombres en el menu del mando (el original dice solo "Up", "Left"...).
+	pinfo[CInputSettings::Up].pszDescription			= (char*)"Move Up";
+	pinfo[CInputSettings::Down].pszDescription			= (char*)"Move Down";
+	pinfo[CInputSettings::MoveLeft].pszDescription		= (char*)"Move Left";
+	pinfo[CInputSettings::MoveRight].pszDescription		= (char*)"Move Right";
+	pinfo[CInputSettings::Weapon0].pszDescription		= (char*)"Holster";
+	}
+#endif
+
 //////////////////////////////////////////////////////////////////////////////
 // Set settings to default values
 //////////////////////////////////////////////////////////////////////////////
 CInputSettings::CInputSettings(void)
 	{
+#if defined(PLATFORM_PS3)
+	// Una sola vez: la tabla es estatica y "Restaurar" tambien la usa.
+	static bool bPs3Defaults = false;
+	if (!bPs3Defaults)
+		{
+		Ps3SetJoyDefaults(ms_ainputinfo);
+		Ps3SetJoyDefaults(ms_ainputinfoOld);
+		bPs3Defaults = true;
+		}
+#endif
+
 	// There is a separate function for these so outside sources can default
 	// them at anytime.
 	DefaultRotations();
 
 	m_sUseMouse						    = FALSE;
 	m_sUseNewMouse						= FALSE;
+#if defined(PLATFORM_PS3)
+	m_sUseJoy							= TRUE;
+#else
 	m_sUseJoy							= FALSE;
+#endif
 
 	m_dMouseSensitivityX				= 1.00;	// 100%
 	m_dMouseSensitivityY				= 1.00;	// 100%
@@ -343,6 +403,24 @@ int16_t CInputSettings::LoadPrefs(
 			}
 		}
 
+#if defined(PLATFORM_PS3)
+	// Solo mando: sin mouse (con UseNewMouse el personaje giraba solo hacia
+	// el puntero, clavado en 0,0, peleando con el stick derecho).
+	m_sUseJoy		= TRUE;
+	m_sUseMouse		= FALSE;
+	m_sUseNewMouse	= FALSE;
+
+	// Layout guardado de una version anterior: se reemplaza por el actual.
+	int16_t sLayout = 0;
+	pPrefs->GetVal("Input", "PS3JoyLayout", 0, &sLayout);
+	if (sLayout < PS3_JOY_LAYOUT)
+		{
+		TRACE("LoadPrefs(): layout de mando %d -> %d: botones por defecto\n", sLayout, PS3_JOY_LAYOUT);
+		for (i = 0; i < NumInputFunctions; i++)
+			m_asPlayJoyButtons[i] = ms_ainputinfo[i].sDefJoyButtons;
+		}
+#endif
+
 	if (!sResult)
 		{
 		if (pPrefs->IsError())
@@ -370,6 +448,9 @@ int16_t CInputSettings::SavePrefs(
 
 	pPrefs->SetVal("Input", "UseMouse", m_sUseMouse);
 	pPrefs->SetVal("Input", "UseNewMouse", m_sUseNewMouse);
+#if defined(PLATFORM_PS3)
+	pPrefs->SetVal("Input", "PS3JoyLayout", (int16_t)PS3_JOY_LAYOUT);
+#endif
 
 	pPrefs->SetVal("Input", "UseJoystick", m_sUseJoy);
 

@@ -218,6 +218,31 @@ extern char* g_apszMouseButtonDescriptions[8]	=
 	};
 
 // Array of joy button descriptors.
+#if defined(PLATFORM_PS3)
+// Postal-PS3: nombres del DualShock 3 (mismo orden que Bjoy.cpp). Son
+// tambien los que se guardan en el POSTAL.INI.
+extern char* g_apszJoyButtonDescriptions[18] =
+{
+	"None",
+	"Cross",
+	"Circle",
+	"Square",
+	"Triangle",
+	"Select",
+	"PS",
+	"Start",
+	"L3",
+	"R3",
+	"L1",
+	"R1",
+	"Up",
+	"Down",
+	"Left",
+	"Right",
+	"L2",
+	"R2"
+};
+#else
 extern char* g_apszJoyButtonDescriptions[18] =
 {
 	"None",
@@ -239,6 +264,7 @@ extern char* g_apszJoyButtonDescriptions[18] =
 	"LT",
 	"RT"
 };
+#endif
 /*
 extern char* g_apszJoyButtonDescriptions[16]	=
 	{

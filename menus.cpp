@@ -1294,7 +1294,13 @@ extern Menu	menuOptions =
 			{ g_pszOptionsMenu_Video,			TRUE,			&menuVideoOptions,	NULL,	},
 #endif
 			{ g_pszOptionsMenu_Audio,			TRUE,			&menuAudioOptions,	NULL,	},
+#if defined(PLATFORM_PS3)
+			// Solo mando: "Controles" va directo a los botones del DS3 (el
+			// menu de controles original es de teclado y mouse).
+			{ g_pszOptionsMenu_Controls,		TRUE,			&menuJoystick,			NULL,	},
+#else
 			{ g_pszOptionsMenu_Controls,		TRUE,			&menuControls,			NULL,	},
+#endif
             #ifndef MULTIPLAYER_REMOVED
 			{ g_pszOptionsMenu_Multiplayer,	TRUE,			&menuMultiOptions,	NULL,	},
             #endif
@@ -2682,9 +2688,11 @@ extern Menu	menuStart =
 	// Menu items.
 		{	// pszText,											sEnabled,	pmenu,				pgui
 			{ g_pszStartGameMenu_SinglePlayer,			TRUE,			&menuStartSingle,	NULL,	},
+#if !defined(PLATFORM_PS3)	// sin red en PS3
             //#ifndef MULTIPLAYER_REMOVED
 			{ g_pszStartGameMenu_Multiplayer,			TRUE,			&menuStartMulti,	NULL, },
             //#endif
+#endif
 			{ g_pszStartGameMenu_Demo,						TRUE,			&menuStartDemo,	NULL,	},
 			{ "",													FALSE,		NULL,					NULL, },
 			NULL							// Terminates list.

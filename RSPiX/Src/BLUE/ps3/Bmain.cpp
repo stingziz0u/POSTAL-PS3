@@ -62,6 +62,8 @@ SYS_PROCESS_PARAM(1001, 0x100000);
 static int16_t ms_sQuit = 0;
 static volatile int ms_iExitGame = 0;		// el XMB pidio salir
 
+void (*g_pfnPS3SaveOnExit)(void) = NULL;	// game.cpp: guardar POSTAL.INI
+
 extern void Disp_Init(void);
 extern void Key_Init(void);
 extern void Joy_Init(void);
@@ -91,10 +93,10 @@ static void SysutilCallback(u64 status, u64 param, void* userdata)
 	switch (status)
 		{
 		case SYSUTIL_EXIT_GAME:
+			// Lo atiende rspDoSystem() en el hilo del juego, al volver de
+			// este callback (ver ExitFromXmb).
 			ps3_log("[sysutil] SYSUTIL_EXIT_GAME: saliendo");
 			ms_iExitGame = 1;
-			// El motor sale por su camino normal: los loops miran
-			// rspGetQuitStatus() (titulo, menus, juego, cinematicas).
 			ms_sQuit = 1;
 			break;
 
@@ -255,12 +257,45 @@ void rspKillBlue(void)
 	PS3_Pad_Shutdown();
 	}
 
+//////////////////////////////////////////////////////////////////////////////
+// Salida desde el XMB.
+//
+// Esperar a que el motor salga solo no sirve: en plena partida el loop no
+// mira rspGetQuitStatus(), el juego seguia corriendo y a los segundos el
+// sistema mataba el proceso con el RSX y el audio activos, y la consola se
+// reiniciaba (3.64). Asi que se sale en el momento, desde el hilo del juego
+// (no hay otro codigo del motor corriendo en paralelo): se guarda la
+// configuracion, se apagan audio, RSX y pad en ese orden, y se termina el
+// proceso con sysProcessExit, sin destructores estaticos ni la salida de la
+// libc con hilos vivos (3.220).
+//////////////////////////////////////////////////////////////////////////////
+static void ExitFromXmb(void)
+	{
+	static int iOnce = 0;
+	if (iOnce++)
+		return;
+
+	ps3_log("[main] salida desde el XMB: guardo la configuracion y apago");
+	if (g_pfnPS3SaveOnExit != NULL)
+		g_pfnPS3SaveOnExit();
+
+	PS3_Sound_Shutdown();
+	GPU_Shutdown();
+	PS3_Pad_Shutdown();
+	ps3_log("[main] fin (XMB)");
+	ps3_log_shutdown();
+	sysProcessExit(0);
+	}
+
 extern void rspDoSystem(void)
 	{
 	rspPresentFrame();
 
 	// Sin bombear la cola, el evento de salir nunca llega (3.9).
 	sysUtilCheckCallback();
+
+	if (ms_iExitGame)
+		ExitFromXmb();
 	}
 
 extern void rspSetDoSystemMode(	// Returns nothing.
@@ -343,7 +378,7 @@ int main(int argc, char** argv)
 		ps3_log("[main] FATAL: GPU_Init fallo, vuelvo al XMB");
 		PS3_Pad_Shutdown();
 		ps3_log_shutdown();
-		return 0;
+		sysProcessExit(0);
 		}
 
 	if (!DataPresent())
@@ -366,7 +401,7 @@ int main(int argc, char** argv)
 		PS3_Pad_Shutdown();
 		ps3_log("[main] sin datos: vuelvo al XMB");
 		ps3_log_shutdown();
-		return 0;
+		sysProcessExit(0);
 		}
 
 	// El juego en su propio hilo, con un stack grande (ver arriba).
@@ -384,7 +419,7 @@ int main(int argc, char** argv)
 		GPU_Shutdown();
 		PS3_Pad_Shutdown();
 		ps3_log_shutdown();
-		return 0;
+		sysProcessExit(0);
 		}
 
 	s32 sJoin = sysThreadJoin(tid, &u64Exit);
@@ -407,6 +442,10 @@ int main(int argc, char** argv)
 
 	ps3_log("[main] fin");
 	ps3_log_shutdown();
+
+	// Sin la salida de la libc (destructores estaticos del juego, stdio) con
+	// lo que haya quedado vivo: directo al XMB (3.220).
+	sysProcessExit(0);
 	return 0;
 	}
 
