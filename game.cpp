@@ -4663,8 +4663,34 @@ int16_t CorrectifyBasePath(								// Returns 0 if successfull, non-zero otherwi
 			// if a NULL is passed in, a NULL is returned.  This should not have any adverse effects
 			// on the PC version.
 			//char* pszOrigDir = getcwd(NULL, RSP_MAX_PATH);
+#if defined(PLATFORM_PS3)
+			// PS3: no hay chdir()/getcwd() (fopen solo acepta rutas absolutas).
+			// Las rutas del INI son relativas al USRDIR, que es donde estan
+			// los datos: se arma la absoluta directamente.
+			if (pszBasePath[0] != '/')
+				{
+				const char* pszRoot = "/dev_hdd0/game/" PS3_APPID "/USRDIR";
+				const char* pszRel = pszBasePath;
+				while (pszRel[0] == '.' && (pszRel[1] == '/' || pszRel[1] == '\\'))
+					pszRel += 2;
+				if (pszRel[0] == '.' && pszRel[1] == '\0')
+					pszRel++;
+				char szAbs[RSP_MAX_PATH];
+				if (pszRel[0] != '\0')
+					snprintf(szAbs, sizeof(szAbs), "%s/%s", pszRoot, pszRel);
+				else
+					snprintf(szAbs, sizeof(szAbs), "%s", pszRoot);
+				if ((int16_t)(strlen(szAbs) + 1) <= sMaxPathLen)
+					strcpy(pszBasePath, szAbs);
+				else
+					sResult = -1;
+				}
+			char* pszOrigDir = NULL;
+			if (0)
+#else
 			char* pszOrigDir = (char*)malloc(RSP_MAX_PATH);
 			if (pszOrigDir != NULL)
+#endif
 				{
 				// Let's go ahead and get the current working directory here, once we're sure that
 				// the string to store it has been properly allocated.

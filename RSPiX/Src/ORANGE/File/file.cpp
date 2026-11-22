@@ -417,24 +417,45 @@ extern const char *FindCorrectFile(const char *_pszName, const char *pszMode)
 		szRel[i] = (psz[i] == '\\') ? '/' : psz[i];
 	szRel[n] = '\0';
 
+	char *pszRel = szRel;
+	const size_t lRootLen = strlen(PS3_DATA_ROOT);
 	if (szRel[0] == '/')
 	{
-		// Ya es absoluta (por ejemplo, el log o una ruta armada con el USRDIR).
-		strcpy(finalname, szRel);
-		return finalname;
+		// Absoluta dentro del USRDIR (las arma el juego con FullPathHD y
+		// compania): se trata como relativa, para corregir mayusculas.
+		// Cualquier otra absoluta (el log, por ejemplo) va tal cual.
+		if (strncmp(szRel, PS3_DATA_ROOT, lRootLen) == 0
+			&& (szRel[lRootLen] == '/' || szRel[lRootLen] == '\0'))
+		{
+			pszRel = szRel + lRootLen;
+		}
+		else
+		{
+			strcpy(finalname, szRel);
+			return finalname;
+		}
 	}
 
 	// Sacar los "./" del principio (las rutas del INI son "." + parcial).
-	char *pszRel = szRel;
-	while (pszRel[0] == '.' && pszRel[1] == '/')
-		pszRel += 2;
-	while (pszRel[0] == '/')
-		pszRel++;
+	for (;;)
+	{
+		if (pszRel[0] == '/')
+			pszRel++;
+		else if (pszRel[0] == '.' && pszRel[1] == '/')
+			pszRel += 2;
+		else
+			break;
+	}
 
 	snprintf(finalname, sizeof(finalname), "%s/%s", PS3_DATA_ROOT, pszRel);
 
+	// "/./" en el medio (base "." + parcial): fuera.
+	char *pszDot;
+	while ((pszDot = strstr(finalname, "/./")) != NULL)
+		memmove(pszDot, pszDot + 2, strlen(pszDot + 2) + 1);
+
 	// Corregir mayusculas componente por componente (despues del USRDIR).
-	const size_t lRoot = strlen(PS3_DATA_ROOT);
+	const size_t lRoot = lRootLen;
 	char *ptr = finalname + lRoot;
 	while ((ptr = strchr(ptr + 1, '/')) != NULL)
 	{

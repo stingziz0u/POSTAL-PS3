@@ -251,6 +251,10 @@ $(GPU_OBJS): $(OBJDIR)/%.o: $(ROOT)/%.c
 	@echo "[gpu] $*.c"
 	@$(CC) $(GPU_CFLAGS) -c $< -o $@
 
+# El patch level va en la primera linea del log: recompilar ps3_log.o
+# cuando cambia (si no, el log mostraria el patch anterior).
+$(OBJDIR)/RSPiX/Src/BLUE/ps3/ps3_log.o: $(CURDIR)/PATCHLEVEL
+
 $(TARGET).elf: $(OBJS)
 	@echo "[ld] $@"
 	@$(LD) $(MACHDEP) $(OBJS) $(LIBPSL1GHT_LIB) -L$(PORTLIBS)/lib $(LIBS) -Wl,--no-multi-toc -o $@
