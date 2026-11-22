@@ -157,7 +157,12 @@ extern int16_t rspGetTempPath(			// Returns 0 on success, non-zero otherwise
 	ASSERT(pszPath != NULL);
 	ASSERT(sMaxPathLen > 0);
 
+#ifdef PLATFORM_PS3
+    // No existe /tmp en la PS3 (3.3): el USRDIR es escribible.
+    strncpy(pszPath, "/dev_hdd0/game/" PS3_APPID "/USRDIR", sMaxPathLen);
+#else
     strncpy(pszPath, "/tmp", sMaxPathLen);
+#endif
     pszPath[sMaxPathLen-1] = 0;
 	return 0;
 	}

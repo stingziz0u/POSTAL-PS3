@@ -152,6 +152,66 @@
 #include "socket.h"
 
 
+#if defined(PLATFORM_PS3)
+//////////////////////////////////////////////////////////////////////////////
+//
+// PS3: sin red. Postal-PS3 es solo para un jugador: Startup() falla, asi el
+// juego trata la red como no disponible (igual que una PC sin TCP/IP), y el
+// resto contesta error sin tocar nada.
+//
+//////////////////////////////////////////////////////////////////////////////
+
+WSADATA							RProtocolBSDIP::ms_WSAData;
+bool								RProtocolBSDIP::ms_bDidStartup;
+bool								RProtocolBSDIP::ms_bWSAStartup;
+
+RProtocolBSDIP::RProtocolBSDIP(void)		{ Init(); }
+RProtocolBSDIP::~RProtocolBSDIP(void)		{ }
+void RProtocolBSDIP::Reset(void)			{ Init(); RProtocol::Reset(); }
+void RProtocolBSDIP::Init(void)			{ m_sock = INVALID_SOCKET; RProtocol::Init(); }
+
+int16_t RProtocolBSDIP::Startup(void)
+	{
+	TRACE("RProtocolBSDIP::Startup(): no network on PS3\n");
+	return -1;
+	}
+void RProtocolBSDIP::Shutdown(void)		{ ms_bDidStartup = false; }
+
+int16_t RProtocolBSDIP::Open(uint16_t usPort, int16_t sType, int16_t sOptionFlags, RSocket::BLOCK_CALLBACK callback)
+	{ return -1; }
+int16_t RProtocolBSDIP::Close(bool bForceNow)	{ m_sock = INVALID_SOCKET; return 0; }
+int16_t RProtocolBSDIP::Broadcast(void)		{ return -1; }
+int16_t RProtocolBSDIP::Listen(int16_t sMaxQueued)	{ return -1; }
+int16_t RProtocolBSDIP::Accept(RSocket::RProtocol* pProtocol, RSocket::Address* paddress)	{ return -1; }
+int16_t RProtocolBSDIP::Connect(RSocket::Address* paddress)	{ return -1; }
+int16_t RProtocolBSDIP::Send(void* pBuf, int32_t lNumBytes, int32_t* plActualBytes)
+	{ if (plActualBytes) *plActualBytes = 0; return -1; }
+int16_t RProtocolBSDIP::SendTo(void* pBuf, int32_t lNumBytes, int32_t* plActualBytes, RSocket::Address* paddress)
+	{ if (plActualBytes) *plActualBytes = 0; return -1; }
+int16_t RProtocolBSDIP::Receive(void* pBuf, int32_t lMaxBytes, int32_t* plActualBytes)
+	{ if (plActualBytes) *plActualBytes = 0; return -1; }
+int16_t RProtocolBSDIP::ReceiveFrom(void* pBuf, int32_t lMaxBytes, int32_t* plActualBytes, RSocket::Address* paddress)
+	{ if (plActualBytes) *plActualBytes = 0; return -1; }
+bool RProtocolBSDIP::CanAcceptWithoutBlocking(void)	{ return false; }
+bool RProtocolBSDIP::CanSendWithoutBlocking(void)		{ return false; }
+bool RProtocolBSDIP::CanReceiveWithoutBlocking(void)	{ return false; }
+int32_t RProtocolBSDIP::CheckReceivableBytes(void)	{ return 0; }
+bool RProtocolBSDIP::IsError(void)					{ return true; }
+void RProtocolBSDIP::SetCallback(RSocket::BLOCK_CALLBACK callback)	{ }
+RSocket::BLOCK_CALLBACK RProtocolBSDIP::GetCallback(void)	{ return NULL; }
+int16_t RProtocolBSDIP::GetMaxDatagramSize(int32_t* plSize)	{ if (plSize) *plSize = 0; return -1; }
+int16_t RProtocolBSDIP::GetMaxSockets(int32_t* plNum)		{ if (plNum) *plNum = 0; return -1; }
+int16_t RProtocolBSDIP::GetAddress(char* pszName, uint16_t usPort, RSocket::Address* paddress)	{ return -1; }
+void RProtocolBSDIP::CreateBroadcastAddress(uint16_t usPort, RSocket::Address* paddress)
+	{
+	memset(paddress, 0, sizeof(*paddress));
+	paddress->prototype = RSocket::TCPIP;
+	}
+uint16_t RProtocolBSDIP::GetAddressPort(RSocket::Address* paddress)	{ return 0; }
+void RProtocolBSDIP::SetAddressPort(uint16_t usPort, RSocket::Address* paddress)	{ }
+
+#else	// !PLATFORM_PS3
+
 //////////////////////////////////////////////////////////////////////////////
 // Macros
 //////////////////////////////////////////////////////////////////////////////
@@ -1592,3 +1652,5 @@ intptr_t CALLBACK RProtocolBSDIP::BlockingHook(void)
 //////////////////////////////////////////////////////////////////////////////
 // EOF
 //////////////////////////////////////////////////////////////////////////////
+
+#endif	// PLATFORM_PS3

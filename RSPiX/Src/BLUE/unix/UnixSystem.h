@@ -30,7 +30,20 @@
 #ifndef UNIXSYSTEM_H
 #define UNIXSYSTEM_H
 
+#ifdef PLATFORM_PS3
+// PS3 (PSL1GHT): sin SDL. El PPU es big-endian. limits.h por PATH_MAX
+// (en Linux llegaba a traves de SDL.h); strings.h por strcasecmp.
+#include <stdint.h>
+#include <limits.h>
+#include <strings.h>
+// El limits.h de gcc no trae PATH_MAX en PSL1GHT: el de newlib
+// (sys/syslimits.h) vale 1024.
+#ifndef PATH_MAX
+#define PATH_MAX 1024
+#endif
+#else
 #include "SDL.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,7 +62,9 @@
 #endif
 #endif
 
-#if (SDL_BYTEORDER == SDL_BIG_ENDIAN)
+#if defined(PLATFORM_PS3)
+#define SYS_ENDIAN_BIG 1
+#elif (SDL_BYTEORDER == SDL_BIG_ENDIAN)
 #define SYS_ENDIAN_BIG 1
 #else
 #define SYS_ENDIAN_LITTLE 1
@@ -244,13 +259,13 @@ inline bool rspObjCmp(const T* p1, const T* p2, size_t count)
 
 inline char *ltoa(int32_t l, char *buf, int bufsize)
 {
-    snprintf(buf, bufsize, "%ld", l);
+    snprintf(buf, bufsize, "%d", (int) l);
     return(buf);
 }
 
 inline char *ltoa(uint32_t l, char *buf, int bufsize)
 {
-    snprintf(buf, bufsize, "%ld", l);
+    snprintf(buf, bufsize, "%u", (unsigned int) l);
     return(buf);
 }
 
@@ -260,6 +275,7 @@ inline char *itoa(int l, char *buf, int bufsize)
     return(buf);
 }
 
+#undef strnicmp
 #define strnicmp(x, y, z) strncasecmp(x, y, z)
 #define _ltoa(x, y, z) ltoa(x, y, z)
 

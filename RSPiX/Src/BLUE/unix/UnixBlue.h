@@ -86,7 +86,15 @@ extern int32_t macReserveMemBytes;
 //
 ////////////////////////////////////////////////////////////////////////////////
 
-#if defined(_DEBUG) || defined(TRACENASSERT)
+#if defined(PLATFORM_PS3)
+	// PS3: TRACE() va al log del USRDIR (con tope de lineas, ver ps3_log.c) y
+	// un ASSERT() que falla queda registrado pero NO corta el juego: la
+	// version de PC se publico sin asserts, asi que abortar aca seria un
+	// comportamiento que el juego nunca tuvo.
+	#define STRACE			rspTrace
+	#define TRACE			STRACE("%s(%d):", __FILE__, __LINE__),STRACE
+	#define ASSERT(a)		((a) ? (void)0 : (void)rspAssert((char*)__FILE__, (int16_t)__LINE__, (char*)#a))
+#elif defined(_DEBUG) || defined(TRACENASSERT)
 	// TRACE macro, the preferred method of sending output to debug window
 	#define STRACE			rspTrace
 	#define TRACE			STRACE("%s(%d):", __FILE__, __LINE__),STRACE

@@ -135,7 +135,9 @@
 // Headers.
 //////////////////////////////////////////////////////////////////////////////
 #include <stdlib.h>
+#ifndef PLATFORM_PS3
 #include <memory.h>
+#endif
 #include <string.h>
 #include <limits.h>
 #include <float.h>	// For float and double limits.
@@ -349,6 +351,126 @@ static void locateCorrectCase(char *buf)
 }
 
 
+#if defined(PLATFORM_PS3)
+//////////////////////////////////////////////////////////////////////////////
+//
+// PS3: todo vive en el USRDIR del juego (datos, POSTAL.INI, partidas,
+// puntajes). No hay chdir ni directorio actual: fopen() solo acepta rutas
+// absolutas (3.50). Asi que toda ruta relativa del motor ("./res/...",
+// "res\levels\...", "POSTAL.INI") se resuelve contra el USRDIR, con '/'
+// como separador, y cada componente se busca sin importar mayusculas (el
+// disco de la PS3 distingue mayusculas y los datos vienen de Windows).
+//
+// Leer y escribir usan la misma ruta: no hay un "prefpath" aparte.
+//
+//////////////////////////////////////////////////////////////////////////////
+
+#include <sys/stat.h>
+#include <dirent.h>
+
+#define PS3_DATA_ROOT	"/dev_hdd0/game/" PS3_APPID "/USRDIR"
+
+// Si pszPath (absoluta) no existe tal cual, busca su ultimo componente en
+// el directorio padre sin importar mayusculas y lo corrige en el lugar.
+static int ps3FixOneElement(char *pszPath)
+{
+	struct stat st;
+	if (stat(pszPath, &st) == 0)
+		return 1;
+
+	char *pszSlash = strrchr(pszPath, '/');
+	if (pszSlash == NULL || pszSlash == pszPath)
+		return 0;
+
+	*pszSlash = '\0';
+	DIR *dirp = opendir(pszPath);
+	*pszSlash = '/';
+	if (dirp == NULL)
+		return 0;
+
+	const char *pszEntry = pszSlash + 1;
+	int iFound = 0;
+	struct dirent *dent;
+	while ((dent = readdir(dirp)) != NULL)
+	{
+		if (strcasecmp(dent->d_name, pszEntry) == 0)
+		{
+			strcpy(pszSlash + 1, dent->d_name);	// mismo largo
+			iFound = 1;
+			break;
+		}
+	}
+	closedir(dirp);
+	return iFound;
+}
+
+extern const char *FindCorrectFile(const char *_pszName, const char *pszMode)
+{
+	static char finalname[PATH_MAX];
+	char szRel[PATH_MAX];
+	const char *psz = _pszName;
+
+	// Separadores de Windows -> '/'.
+	size_t i, n = strlen(psz);
+	if (n >= sizeof(szRel)) n = sizeof(szRel) - 1;
+	for (i = 0; i < n; i++)
+		szRel[i] = (psz[i] == '\\') ? '/' : psz[i];
+	szRel[n] = '\0';
+
+	if (szRel[0] == '/')
+	{
+		// Ya es absoluta (por ejemplo, el log o una ruta armada con el USRDIR).
+		strcpy(finalname, szRel);
+		return finalname;
+	}
+
+	// Sacar los "./" del principio (las rutas del INI son "." + parcial).
+	char *pszRel = szRel;
+	while (pszRel[0] == '.' && pszRel[1] == '/')
+		pszRel += 2;
+	while (pszRel[0] == '/')
+		pszRel++;
+
+	snprintf(finalname, sizeof(finalname), "%s/%s", PS3_DATA_ROOT, pszRel);
+
+	// Corregir mayusculas componente por componente (despues del USRDIR).
+	const size_t lRoot = strlen(PS3_DATA_ROOT);
+	char *ptr = finalname + lRoot;
+	while ((ptr = strchr(ptr + 1, '/')) != NULL)
+	{
+		*ptr = '\0';
+		int iOk = ps3FixOneElement(finalname);
+		*ptr = '/';
+		if (!iOk)
+			break;	// falta un directorio: se devuelve tal cual
+	}
+	if (ptr == NULL)
+		ps3FixOneElement(finalname);
+
+	// Escribiendo: crear los directorios que falten.
+	if (strcspn(pszMode, "aAwW+") < strlen(pszMode))
+	{
+		for (char *p = finalname + lRoot + 1; *p; p++)
+		{
+			if (*p == '/')
+			{
+				*p = '\0';
+				struct stat st;
+				if (stat(finalname, &st) != 0)
+				{
+					TRACE("Making directory \"%s\"\n", finalname);
+					mkdir(finalname, 0777);
+				}
+				*p = '/';
+			}
+		}
+	}
+
+	return finalname;
+}
+
+#else	// !PLATFORM_PS3
+
 extern const char *FindCorrectFile(const char *_pszName, const char *pszMode)
 {
     char *pszName = (char *) alloca(strlen(_pszName) + 1);
@@ -527,6 +649,8 @@ extern const char *FindCorrectFile(const char *_pszName, const char *pszMode)
 
     return finalname;
 }
+
+#endif	// PLATFORM_PS3
 
 
 //////////////////////////////////////////////////////////////////////////////

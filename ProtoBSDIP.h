@@ -33,6 +33,19 @@
 
 #ifdef WIN32
 #include <winsock.h>
+#elif defined(PLATFORM_PS3)
+// PS3: sin red (Postal-PS3 no tiene multijugador). Solo los tipos que usan
+// las declaraciones; ProtoBSDIP.cpp implementa un protocolo que siempre
+// contesta "no hay red".
+#include <string.h>
+#include <sys/types.h>
+#include <netinet/in.h>
+typedef struct sockaddr_in SOCKADDR_IN;
+typedef SOCKADDR_IN *PSOCKADDR_IN;
+typedef int SOCKET;
+typedef int WSADATA;  // not used in BSD sockets.
+#define INVALID_SOCKET -1
+#define SOCKET_ERROR -1
 #else
 // (that should just about cover it... --ryan.)
 #include <stdio.h>

@@ -720,6 +720,7 @@ void GetResModifer(
 			int screen_height = 480;
 			int16_t render_width = 640;
 			int16_t render_height = 480;
+#ifndef PLATFORM_PS3
 			SDL_DisplayMode dm_Mode;
 
 			//Returns 0 on success...
@@ -729,6 +730,7 @@ void GetResModifer(
 				screen_width = dm_Mode.w;
 				screen_height = dm_Mode.h;
 			}
+#endif
 
 			//Get rendered resolution (not alway 640x480)
 			rspGetVideoMode(NULL, NULL, NULL, NULL, &render_width, &render_height, NULL, NULL);

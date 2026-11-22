@@ -750,7 +750,13 @@ void RunSteamworksUpkeep()
 #endif
 
 
+#if defined(PLATFORM_PS3)
+// PS3: el main() de verdad esta en RSPiX/Src/BLUE/ps3/Bmain.cpp, que llama a
+// este en un hilo con un stack grande.
+int postal_main(int argc, char **argv)
+#else
 int main(int argc, char **argv)
+#endif
 	{
 	int16_t sResult = 0;
 

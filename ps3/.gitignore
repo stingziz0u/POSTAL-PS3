@@ -1,0 +1,8 @@
+# salida del build de PS3
+obj/
+build/
+*.elf
+*.self
+*.pkg
+pkgfiles/USRDIR/VERSION.TXT
+ICON0.PNG
