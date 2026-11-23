@@ -1494,6 +1494,11 @@ static int16_t GameCore(void)		// Returns 0 on success.
 		// Update the screen
 		rspUpdateDisplay();
 
+#if defined(PLATFORM_PS3)
+		// Opciones > Display > Resolution: en el momento, sin reiniciar.
+		Ps3MenuApplyPendingResolution();
+#endif
+
 		// If this is not the spawn version, then check to see if the user has been
 		// idle long enough to run a demo.  The spawn version doesn't have any
 		// demos available, so we shouldn't try to run them.

@@ -116,6 +116,9 @@ extern Menu menuChallengeFlag;
 extern Menu menuChallengeCheckpoint;
 extern Menu menuVolumes;
 extern Menu	menuVideoOptions;
+#if defined(PLATFORM_PS3)
+extern void Ps3MenuApplyPendingResolution(void);
+#endif
 extern Menu	menuAudioOptions;
 extern Menu	menuPlayOptions;
 extern Menu menuRotation;

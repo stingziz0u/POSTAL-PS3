@@ -348,6 +348,17 @@ public:
 
 		ms_pfntTool = &g_fontBig;
 
+#if defined(PLATFORM_PS3)
+		// La resolucion se cambia en caliente: el buffer escalado tiene que
+		// tener el ancho de las barras actual.
+		if (ms_pimCompositeBufferScaled && ms_pimCompositeBufferScaled->m_sWidth != g_iHudWidth)
+			{
+			delete ms_pimCompositeBufferScaled;
+			ms_pimCompositeBufferScaled = NULL;
+			delete ms_pimCompositeBuffer;
+			ms_pimCompositeBuffer = NULL;
+			}
+#endif
 		if (!ms_pimCompositeBuffer)
 			{
 			ms_pimCompositeBuffer = new RImage;

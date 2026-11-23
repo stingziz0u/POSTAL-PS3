@@ -368,6 +368,7 @@
 	#include "menu.h"
 #endif
 #include "menus.h"
+#include "main.h"
 #include "game.h"
 #include "play.h"
 #include "SampleMaster.h"
@@ -798,7 +799,7 @@ static char	ms_szPs3DisplayColor[]		= "COLOR";
 static char	ms_szPs3DisplayOverscan[]	= "SCREEN SIZE";
 static char	ms_szPs3DisplayAspect[]		= "ASPECT RATIO";
 static char	ms_szPs3DisplayFilter[]		= "FILTER";
-static char	ms_szPs3DisplayRes[]			= "RESOLUTION (ON RESTART)";
+static char	ms_szPs3DisplayRes[]			= "RESOLUTION";
 static char	ms_szPs3DisplayDefaults[]	= "RESTORE DEFAULTS";
 
 #define PS3_DISP_GAMMA		0
@@ -5152,6 +5153,33 @@ static bool VideoOptionsChoice(	// Returns true to accept, false to deny choice.
 	g_GameSettings.Ps3ApplyDisplay();
 	Ps3DispUpdateTexts(pmenuCurrent);
 	return true;
+	}
+
+// Menu principal (game.cpp, en cada vuelta del loop): si en Display se
+// eligio otra resolucion, se aplica en el momento y se rearma el menu
+// actual, que se centra segun el tamanio de la pantalla. Dentro de un nivel
+// no se llama: ahi se aplica al empezar el nivel siguiente (play.cpp).
+extern void Ps3MenuApplyPendingResolution(void)
+	{
+	if (g_GameSettings.m_sPs3WideScreen == Ps3AppliedResolution())
+		return;
+
+	Menu*	pmenu	= GetCurrentMenu();
+	if (pmenu != NULL)
+		StopMenu();
+
+	Ps3ApplyResolution(g_GameSettings.m_sPs3WideScreen);
+
+	if (pmenu != NULL)
+		{
+		// Que el cursor quede donde estaba (en Display, sobre Resolution).
+		int16_t	sDefault	= pmenu->menuautoitems.sDefaultItem;
+		if (pmenu == &menuVideoOptions)
+			pmenu->menuautoitems.sDefaultItem	= PS3_DISP_RES;
+		if (StartMenu(pmenu, &g_resmgrShell, g_pimScreenBuf) != 0)
+			TRACE("Ps3MenuApplyPendingResolution(): no se pudo rearmar el menu\n");
+		pmenu->menuautoitems.sDefaultItem	= sDefault;
+		}
 	}
 
 #else	// !PLATFORM_PS3

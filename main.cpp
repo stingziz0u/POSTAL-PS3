@@ -171,6 +171,91 @@ int g_iHudWidth = 640;
 int g_iHudBarH = 40;
 #if defined(PLATFORM_PS3)
 static int16_t ms_sPs3WideScreen = 0;	// [PS3Display] WideScreen
+static int16_t ms_sPs3ResApplied = -1;	// resolucion activa (0..2)
+
+// Ancho/alto de la pantalla y de las barras del HUD para cada resolucion de
+// Opciones > Display: 0 = 640x480 (4:3, el original), 1 = 854x480 (16:9: se
+// ve mas mapa), 2 = 1280x720 (16:9 nativo de la salida: mucho mas mapa). La
+// RSX lo escala a la TV.
+static void Ps3SetResolutionLayout(int16_t sMode)
+	{
+	switch (sMode)
+		{
+		case 1:	wideScreenWidth = 854;	wideScreenHeight = 480;	break;
+		case 2:	wideScreenWidth = 1280;	wideScreenHeight = 720;	break;
+		default:	wideScreenWidth = 640;	wideScreenHeight = 480;	break;
+		}
+
+	// A 1280x720 las barras se componen como a 854x480 (854 x 40) y el RSX
+	// las estira 1.5x (60 de alto): mismas proporciones y texto legible.
+	if (wideScreenHeight > 480)
+		{
+		g_iHudWidth	= wideScreenWidth * 480 / wideScreenHeight;
+		g_iHudBarH	= 40 * wideScreenHeight / 480;
+		PS3_Display_SetHudLayout(g_iHudWidth, g_iHudBarH);
+		}
+	else
+		{
+		g_iHudWidth	= wideScreenWidth;
+		g_iHudBarH	= 40;
+		PS3_Display_SetHudLayout(0, 40);
+		}
+	}
+
+extern int16_t Ps3AppliedResolution(void)
+	{
+	return ms_sPs3ResApplied;
+	}
+
+// Cambia la resolucion en caliente. Hay que llamarla con el juego fuera de
+// un nivel (menu principal o entre niveles): la vista, las barras y la
+// camara se arman al empezar cada nivel. El buffer del motor se vuelve a
+// pedir en cada rspLockBuffer(); igual se actualiza aca por si se dibuja
+// antes. Devuelve 0 si se pudo.
+extern int16_t Ps3ApplyResolution(int16_t sMode)
+	{
+	if (sMode < 0 || sMode > 2)
+		sMode = 0;
+	if (sMode == ms_sPs3ResApplied)
+		return 0;
+
+	int16_t	sOld	= ms_sPs3ResApplied;
+	Ps3SetResolutionLayout(sMode);
+	if (rspSetVideoMode(MAIN_SCREEN_DEPTH, wideScreenWidth, wideScreenHeight,
+		wideScreenWidth, wideScreenHeight, MAIN_SCREEN_PAGES, MAIN_SCREEN_SCALING) != 0)
+		{
+		TRACE("Ps3ApplyResolution(): no se pudo pasar a %dx%d\n", wideScreenWidth, wideScreenHeight);
+		if (sOld >= 0)
+			{
+			Ps3SetResolutionLayout(sOld);
+			rspSetVideoMode(MAIN_SCREEN_DEPTH, wideScreenWidth, wideScreenHeight,
+				wideScreenWidth, wideScreenHeight, MAIN_SCREEN_PAGES, MAIN_SCREEN_SCALING);
+			}
+		return -1;
+		}
+	ms_sPs3ResApplied	= sMode;
+
+	if (g_pimScreenBuf != NULL)
+		{
+		rspNameBuffers(&g_pimScreenBuf);
+		void*		pvBuf;
+		int32_t	lPitch;
+		if (rspLockVideoBuffer(&pvBuf, &lPitch) == 0)
+			{
+			g_pimScreenBuf->m_pData		= (uint8_t*)pvBuf;
+			g_pimScreenBuf->m_lPitch	= lPitch;
+			g_pimScreenBuf->m_sWidth	= wideScreenWidth;
+			g_pimScreenBuf->m_sHeight	= wideScreenHeight;
+			rspUnlockVideoBuffer();
+			}
+		rspLockBuffer();
+		rspRect(RSP_BLACK_INDEX, g_pimScreenBuf, 0, 0, g_pimScreenBuf->m_sWidth, g_pimScreenBuf->m_sHeight);
+		rspUnlockBuffer();
+		}
+
+	TRACE("Ps3ApplyResolution(): %dx%d\n", wideScreenWidth, wideScreenHeight);
+	return 0;
+	}
 #endif
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -193,32 +278,15 @@ static int16_t SetupVideo(					// Returns 0 on success.
 #elif defined(PANDORA)
 	wideScreenWidth = 800;
 #elif defined(PLATFORM_PS3)
-	// Opciones > Display > Resolucion ([PS3Display] WideScreen): 0 = 640x480
-	// (4:3, el original), 1 = 854x480 (16:9: se ve mas mapa), 2 = 1280x720
-	// (16:9 nativo de la salida: mucho mas mapa, la interfaz queda del mismo
-	// tamanio en pixeles). Se aplica al arrancar; la RSX lo escala a la TV.
-	switch (ms_sPs3WideScreen)
-		{
-		case 1:	wideScreenWidth = 854;	wideScreenHeight = 480;	break;
-		case 2:	wideScreenWidth = 1280;	wideScreenHeight = 720;	break;
-		default:	wideScreenWidth = 640;	wideScreenHeight = 480;	break;
-		}
+	// Opciones > Display > Resolution ([PS3Display] WideScreen). Al
+	// arrancar se usa la guardada; despues se cambia en caliente
+	// (Ps3ApplyResolution).
+	if (ms_sPs3WideScreen < 0 || ms_sPs3WideScreen > 2)
+		ms_sPs3WideScreen = 0;
+	Ps3SetResolutionLayout(ms_sPs3WideScreen);
+	ms_sPs3ResApplied = ms_sPs3WideScreen;
 	sDeviceWidth = wideScreenWidth;
 	sDeviceHeight = wideScreenHeight;
-	// A 1280x720 las barras se componen como a 854x480 (854 x 40) y el RSX
-	// las estira 1.5x (60 de alto): mismas proporciones y texto legible.
-	if (wideScreenHeight > 480)
-		{
-		g_iHudWidth	= wideScreenWidth * 480 / wideScreenHeight;
-		g_iHudBarH	= 40 * wideScreenHeight / 480;
-		PS3_Display_SetHudLayout(g_iHudWidth, g_iHudBarH);
-		}
-	else
-		{
-		g_iHudWidth	= wideScreenWidth;
-		g_iHudBarH	= 40;
-		PS3_Display_SetHudLayout(0, 40);
-		}
 #else
 	//wideScreenWidth = 640;
 

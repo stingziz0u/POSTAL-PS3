@@ -5031,6 +5031,11 @@ extern int16_t Play(										// Returns 0 if successfull, non-zero otherwise
 							
 
 						// Start the cutscene
+#if defined(PLATFORM_PS3)
+						// Resolucion cambiada desde el menu de pausa: se aplica
+						// aca, antes de armar el nivel (vista, barras, camara).
+						Ps3ApplyResolution(g_GameSettings.m_sPs3WideScreen);
+#endif
 						playgroup.StartCutscene(&info);
 
 						// Prepare realm

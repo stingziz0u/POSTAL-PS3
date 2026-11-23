@@ -45,6 +45,12 @@ extern int wideScreenWidth;
 extern int wideScreenHeight;	// 480 salvo en la PS3 a 1280x720
 extern int g_iHudWidth;			// ancho al que se componen las barras del HUD
 extern int g_iHudBarH;			// alto reservado para cada barra (40 a 480)
+#if defined(PLATFORM_PS3)
+// Opciones > Display > Resolution en caliente (main.cpp): 0 640x480,
+// 1 854x480, 2 1280x720. Solo fuera de un nivel.
+extern int16_t Ps3AppliedResolution(void);
+extern int16_t Ps3ApplyResolution(int16_t sMode);
+#endif
 
 #define MAIN_SCREEN_DEPTH			8
 #define MAIN_SCREEN_MIN_WIDTH		640
