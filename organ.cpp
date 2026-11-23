@@ -51,11 +51,205 @@
 #include "game.h"
 #include "update.h"
 #include "organ.h"
+#include "input.h"
+
+#include <ctype.h>
+#include <stdlib.h>
 
 #define OR_BANK_KEY		RSP_SK_TAB
 
 // Set by callback or within PlayWithMyOrgan() to quit.
 static int16_t	ms_sContinue;
+
+#if defined(PLATFORM_PS3)
+//////////////////////////////////////////////////////////////////////////////
+// Sound test con el DS3 (Postal-PS3).
+//
+// El original toca un sonido por tecla (0-9, A-Z) y cambia de banco con TAB:
+// sin teclado no se puede usar. Aca se recorren los sonidos de a uno:
+//   Izquierda/Derecha     sonido anterior/siguiente (mantener = repetir)
+//   Arriba/Abajo, L1/R1   10 para atras/adelante
+//   X                     tocar   Cuadrado: cortar   Triangulo: al azar
+//   Circulo/Start/Select  salir
+// Las dos lineas de arriba del menu (numero y nombre del archivo) se
+// reescriben en el lugar: el menu las crea con el ancho de estos buffers.
+//////////////////////////////////////////////////////////////////////////////
+
+#define PS3_ORGAN_LINE_LEN	30
+
+// Llenos de espacios: el ancho del texto del menu sale de aca (menus.cpp).
+char g_szPs3OrganLine1[PS3_ORGAN_LINE_LEN + 1]	= "                              ";
+char g_szPs3OrganLine2[PS3_ORGAN_LINE_LEN + 1]	= "                              ";
+
+#define PS3_ORGAN_ITEM_LINE1	1
+#define PS3_ORGAN_ITEM_LINE2	2
+
+#define PS3_ORGAN_REPEAT_DELAY	350	// ms hasta que empieza a repetir
+#define PS3_ORGAN_REPEAT_RATE		70		// ms entre repeticiones
+
+static void Ps3OrganSetLine(int16_t sItem, const char* pszText)
+	{
+	RGuiItem*	pguiBox	= GetCurrentMenuBox();
+	if (pguiBox == NULL)
+		return;
+	RGuiItem*	pgui	= pguiBox->GetItemFromId(sItem);
+	if (pgui == NULL)
+		return;
+
+	char	szLine[PS3_ORGAN_LINE_LEN + 1];
+	strncpy(szLine, pszText, PS3_ORGAN_LINE_LEN);
+	szLine[PS3_ORGAN_LINE_LEN] = '\0';
+	pgui->SetText("%s", szLine);
+	pgui->Compose();
+	}
+
+static void Ps3OrganShow(int16_t sCur, int16_t sNumSounds)
+	{
+	char	szText[64];
+	snprintf(szText, sizeof(szText), "SOUND %d OF %d", sCur + 1, sNumSounds);
+	Ps3OrganSetLine(PS3_ORGAN_ITEM_LINE1, szText);
+
+	// Solo el nombre del archivo, en mayusculas (la fuente del menu).
+	const char*	pszId	= CSoundCatalogue::ms_ppsmNameList[sCur]->pszId;
+	const char*	pszName	= pszId ? pszId : "";
+	const char*	pszSlash;
+	if ((pszSlash = strrchr(pszName, '/')) != NULL)		pszName = pszSlash + 1;
+	if ((pszSlash = strrchr(pszName, '\\')) != NULL)	pszName = pszSlash + 1;
+	int16_t	i;
+	for (i = 0; pszName[i] != '\0' && pszName[i] != '.' && i < (int16_t)sizeof(szText) - 1; i++)
+		szText[i] = (char)toupper((unsigned char)pszName[i]);
+	szText[i] = '\0';
+	Ps3OrganSetLine(PS3_ORGAN_ITEM_LINE2, szText);
+
+	DoMenuOutput(g_pimScreenBuf);
+	rspUpdateDisplay();
+	}
+
+void	PlayWithMyOrgan()
+	{
+	int16_t sNumSounds = CSoundCatalogue::NumSounds();
+	if (sNumSounds <= 0)
+		return;
+
+	static int16_t	sCur	= 0;	// Se acuerda del ultimo entre visitas.
+	if (sCur >= sNumSounds)
+		sCur = 0;
+
+	SampleMasterID*	psmLast	= NULL;	// para cortar el que suena
+	SampleMaster::SoundInstance	siLast	= 0;
+	int16_t	sHeldDir		= 0;
+	int32_t	lNextRepeat	= 0;
+
+	ms_sContinue = 1;
+	RInputEvent	ie;
+	XInputState	xis;
+
+	// Que la X con la que se entro no toque un sonido.
+	GetXInputState(&xis);
+	Ps3OrganShow(sCur, sNumSounds);
+
+	while (ms_sContinue)
+		{
+		UpdateSystem();
+
+		GetXInputState(&xis);
+		U32	u32Buttons = 0, u32Axes = 0;
+		rspGetJoyState(0, &u32Buttons, &u32Axes);
+
+		int16_t	sMove	= 0;
+
+		// Pasos de a 1, con repeticion si se mantiene.
+		int16_t	sDir	= 0;
+		if ((u32Buttons & RSP_JOY_BUT_15) || (u32Axes & RSP_JOY_X_POS))
+			sDir = 1;
+		else if ((u32Buttons & RSP_JOY_BUT_14) || (u32Axes & RSP_JOY_X_NEG))
+			sDir = -1;
+
+		int32_t	lNow	= rspGetMilliseconds();
+		if (sDir == 0)
+			sHeldDir = 0;
+		else if (sDir != sHeldDir)
+			{
+			sHeldDir		= sDir;
+			sMove			= sDir;
+			lNextRepeat	= lNow + PS3_ORGAN_REPEAT_DELAY;
+			}
+		else if (lNow >= lNextRepeat)
+			{
+			sMove			= sDir;
+			lNextRepeat	= lNow + PS3_ORGAN_REPEAT_RATE;
+			}
+
+		// Saltos de a 10.
+		if (xis.ButtonState[11] == XInputState::Press || xis.ButtonState[13] == XInputState::Press
+			|| xis.AxisState[XINPUT_AXIS_MENUDOWN] == XInputState::Press)
+			sMove = 10;
+		if (xis.ButtonState[10] == XInputState::Press || xis.ButtonState[12] == XInputState::Press
+			|| xis.AxisState[XINPUT_AXIS_MENUUP] == XInputState::Press)
+			sMove = -10;
+
+		bool	bPlay	= false;
+		if (xis.ButtonState[4] == XInputState::Press)		// Triangulo: al azar
+			{
+			sCur	= (int16_t)(rand() % sNumSounds);
+			bPlay	= true;
+			}
+		else if (sMove != 0)
+			{
+			sCur	= (int16_t)((sCur + sMove) % sNumSounds);
+			if (sCur < 0)
+				sCur += sNumSounds;
+			}
+
+		if (sMove != 0 || bPlay)
+			Ps3OrganShow(sCur, sNumSounds);
+
+		if (xis.ButtonState[1] == XInputState::Press)		// X: tocar
+			bPlay = true;
+
+		if (xis.ButtonState[3] == XInputState::Press)		// Cuadrado: cortar
+			{
+			AbortAllSamples();
+			siLast = 0;
+			}
+
+		if (bPlay)
+			{
+			if (siLast != 0)
+				AbortSample(siLast);
+			psmLast	= CSoundCatalogue::ms_ppsmNameList[sCur];
+			PlaySample(*psmLast, SampleMaster::Unspecified, 255, &siLast);
+			}
+
+		// Salir: el menu vuelve atras con su item de cancelar (ESC).
+		ie.type	= RInputEvent::None;
+		rspGetNextInputEvent(&ie);
+		if (xis.ButtonState[2] == XInputState::Press || xis.ButtonState[5] == XInputState::Press
+			|| xis.ButtonState[7] == XInputState::Press)
+			{
+			ie.type	= RInputEvent::Key;
+			ie.lKey	= 27;
+			ie.sUsed	= FALSE;
+			}
+
+		// Sin el mando: X elegiria "EXIT" (ver arriba). El teclado sigue igual.
+		DoMenuInput(&ie, 0);
+
+		if (rspGetQuitStatus() )
+			{
+			ms_sContinue = 0;
+			}
+		}
+
+	AbortAllSamples();
+
+	// Purge all samples so we increase memory overhead.
+	PurgeSamples();
+
+	rspClearAllInputEvents();
+	}
+
+#else	// !PLATFORM_PS3
 
 void	PlayWithMyOrgan()
 	{
@@ -151,6 +345,8 @@ void	PlayWithMyOrgan()
 
 	rspClearAllInputEvents();
 	}
+
+#endif	// PLATFORM_PS3
 
 //////////////////////////////////////////////////////////////////////////////
 // Choice callback from menu.

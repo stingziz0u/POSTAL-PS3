@@ -199,6 +199,19 @@ class CGameSettings : CSettings
 		int32_t		m_alTitleDurations[MAX_TITLE_SCREENS];// Time spent on title screen while "loading".
 																
 		int16_t		m_sGammaVal;								// Gamma brighten value for palette.
+#if defined(PLATFORM_PS3)
+		// Opciones > Display ([PS3Display] en POSTAL.INI).
+		int16_t		m_sPs3Gamma;								// -10..10
+		int16_t		m_sPs3Saturation;							// -10..10
+		int16_t		m_sPs3Color;								// -10 (frio)..10 (calido)
+		int16_t		m_sPs3Overscan;							// % de la TV, 80..100
+		int16_t		m_sPs3Stretch;								// TRUE: llenar la pantalla
+		int16_t		m_sPs3Smooth;								// TRUE: filtro bilineal
+		int16_t		m_sPs3WideScreen;							// TRUE: 854x480 (al reiniciar)
+
+		static void Ps3DisplayDefaults(CGameSettings* pgs);
+		void Ps3ApplyDisplay(void);
+#endif
 		int16_t		m_sUseCurrentDeviceDimensions;		// If TRUE, the current display device dimensions are not changed.
 																	
 		int16_t		m_sAlphaBlend;								// TRUE, if alpha blending is on.

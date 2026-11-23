@@ -460,7 +460,10 @@ int16_t CPerson::Save(				// Returns 0 if successfull, non-zero otherwise
 		}
 
 	// Save imbecile specific data if any
-	pFile->Write((uint8_t*) &m_ePersonType);
+	// Load() lee un byte: hay que escribir el valor, no el primer byte del
+	// enum (en big endian es el mas alto, siempre 0).
+	uint8_t	ucPersonType	= (uint8_t)m_ePersonType;
+	pFile->Write(&ucPersonType);
 	pFile->Write(&m_sShowState);
 	m_rstrLogicFile.Save(pFile);
 

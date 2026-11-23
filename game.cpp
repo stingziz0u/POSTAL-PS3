@@ -2693,7 +2693,7 @@ static int16_t OpenSaks(void)
 		if (sInSoundMode)
 			{
 			char	szSoundQuality[256];
-			sprintf(szSoundQuality, "%.3f kHz, %hd Bit",
+			sprintf(szSoundQuality, "%.3f kHz, %hd Bit, %s",
 				(float)lSamplesPerSec/(float)1000,
 				(int16_t)lSrcBitsPerSample,
 				(MAIN_AUDIO_CHANNELS == 1) ? "Mono" : "Stereo");
@@ -4866,7 +4866,9 @@ static int16_t GetGameDifficulty(void)	// Returns cached game difficulty.
 ////////////////////////////////////////////////////////////////////////////////
 extern char* GetChallengeTitle(int16_t challengeID)
 {
-	char title[256];
+	// static: devolvia la direccion de un buffer local de la pila (el que
+	// llama hace strcpy despues, cuando esa memoria ya se pudo pisar).
+	static char title[256];
 	char fileName[256];
 	Play_GetRealmInfo(false, false, true, 0, challengeID - 1, 0, fileName, 256, title, 256);
 	return title;

@@ -88,6 +88,7 @@ static int in_frame;
 /* the engine's screen and where it goes on the TV */
 static int scr_w = 320, scr_h = 200, scr_aw = 4, scr_ah = 3;
 static int fit_percent = 90;
+static int stretch = 0;
 static int filter2d;
 static int smooth;
 static float pic_x, pic_y, pic_w, pic_h;
@@ -945,6 +946,15 @@ PlacePicture(void)
 	float w, h;
 
 	/* the engine's aspect, in the middle of the screen fit area */
+	if (stretch)
+	{
+		pic_w = (float)(int)(avail_w + 0.5f);
+		pic_h = (float)(int)(avail_h + 0.5f);
+		pic_x = (float)(int)((disp_w - pic_w) / 2);
+		pic_y = (float)(int)((disp_h - pic_h) / 2);
+		return;
+	}
+
 	h = avail_h;
 	w = h * scr_aw / scr_ah;
 
@@ -984,6 +994,13 @@ GPU_SetFit(int percent)
 	if (percent > 100) percent = 100;
 
 	fit_percent = percent;
+	PlacePicture();
+}
+
+void
+GPU_SetStretch(int on)
+{
+	stretch = on ? 1 : 0;
 	PlacePicture();
 }
 

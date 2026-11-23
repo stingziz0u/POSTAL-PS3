@@ -788,6 +788,37 @@ static char*			ms_apszDifficultyDescriptions[]	=
 char levelNames[22][256];
 char challengeNames[10][256];
 // Main menu
+#if defined(PLATFORM_PS3)
+// Opciones > Display (Postal-PS3). Usa el lugar del menu de video original,
+// que en esta version estaba apagado (#if 0 en menuOptions).
+static char	ms_szPs3DisplayTitle[]		= "DISPLAY";
+static char	ms_szPs3DisplayGamma[]		= "GAMMA";
+static char	ms_szPs3DisplaySat[]			= "SATURATION";
+static char	ms_szPs3DisplayColor[]		= "COLOR";
+static char	ms_szPs3DisplayOverscan[]	= "SCREEN SIZE";
+static char	ms_szPs3DisplayAspect[]		= "ASPECT RATIO";
+static char	ms_szPs3DisplayFilter[]		= "FILTER";
+static char	ms_szPs3DisplayRes[]			= "RESOLUTION (ON RESTART)";
+static char	ms_szPs3DisplayDefaults[]	= "RESTORE DEFAULTS";
+
+#define PS3_DISP_GAMMA		0
+#define PS3_DISP_SAT			1
+#define PS3_DISP_COLOR		2
+#define PS3_DISP_OVERSCAN	3
+#define PS3_DISP_ASPECT		4
+#define PS3_DISP_FILTER		5
+#define PS3_DISP_RES			6
+#define PS3_DISP_DEFAULTS	7
+#define PS3_DISP_NUM_SLIDERS	4
+#endif
+
+#if defined(PLATFORM_PS3)
+static char	ms_szPs3OrganHelp1[]	= "LEFT/RIGHT - PICK A SOUND";
+static char	ms_szPs3OrganHelp2[]	= "UP/DOWN, L1/R1 - SKIP 10";
+static char	ms_szPs3OrganHelp3[]	= "CROSS - PLAY   SQUARE - STOP";
+static char	ms_szPs3OrganHelp4[]	= "TRIANGLE - RANDOM SOUND";
+#endif
+
 extern Menu	menuMain =
 	{
 	MAIN_MENU_ID,
@@ -1290,7 +1321,9 @@ extern Menu	menuOptions =
 		
 	// Menu items.
 		{	// pszText,								sEnabled,	pmenu,					pgui
-#if 0
+#if defined(PLATFORM_PS3)
+			{ ms_szPs3DisplayTitle,				TRUE,			&menuVideoOptions,	NULL,	},
+#elif 0
 			{ g_pszOptionsMenu_Video,			TRUE,			&menuVideoOptions,	NULL,	},
 #endif
 			{ g_pszOptionsMenu_Audio,			TRUE,			&menuAudioOptions,	NULL,	},
@@ -1481,6 +1514,7 @@ extern Menu	menuPlayOptions =
 	};
 
 // Postal music organ:
+
 extern Menu menuOrgan = 
 	{
 	ORGAN_MENU_ID,
@@ -1525,7 +1559,11 @@ extern Menu menuOrgan =
 	// Font info.
 		{	// pszFile, sHeight, u32ForeColor, u32BackColor, u32ShadowColor
 		SMASH_FONT,
+#if defined(PLATFORM_PS3)
+		ITEM_FONT_HEIGHT_SMALLER,	// Height of font.
+#else
 		ITEM_FONT_HEIGHT,	// Height of font.
+#endif
 		ITEM_COLOR,			// Text RGBA.
 		ITEM_SHADOW_COLOR	// Text Shadow RGBA.
 		},
@@ -1554,6 +1592,19 @@ extern Menu menuOrgan =
 		
 	// Menu items.
 		{	// pszText,											sEnabled,	pmenu,	pgui
+#if defined(PLATFORM_PS3)
+			// Las lineas 1 y 2 las reescribe PlayWithMyOrgan() (organ.cpp).
+			{ "",													FALSE,		NULL,		NULL,				},
+			{ g_szPs3OrganLine1,								FALSE,		NULL,		NULL,				},
+			{ g_szPs3OrganLine2,								FALSE,		NULL,		NULL,				},
+			{ "",													FALSE,		NULL,		NULL,				},
+			{ ms_szPs3OrganHelp1,							FALSE,		NULL,		NULL,				},
+			{ ms_szPs3OrganHelp2,							FALSE,		NULL,		NULL,				},
+			{ ms_szPs3OrganHelp3,							FALSE,		NULL,		NULL,				},
+			{ ms_szPs3OrganHelp4,							FALSE,		NULL,		NULL,				},
+			{ "",													FALSE,		NULL,		NULL,				},
+			{ g_pszOrganMenu_Exit,							TRUE,			NULL,		NULL,				},
+#else
 			{ "",													FALSE,		NULL,		NULL,				},
 			{ g_pszOrganMenu_SpecialKeysHeading,		FALSE,		NULL,		NULL,				},
 			{ g_pszOrganMenu_NumericKeysFunction,		FALSE,		NULL,		NULL,				},
@@ -1561,6 +1612,7 @@ extern Menu menuOrgan =
 			{ g_pszOrganMenu_TabKeyFunction,				FALSE,		NULL,		NULL,				},
 			{ "",													FALSE,		NULL,		NULL,				},
 			{ g_pszOrganMenu_Exit,							TRUE,			NULL,		NULL,				},
+#endif
 			NULL							// Terminates list.
 		},
 	};
@@ -1650,6 +1702,7 @@ extern Menu	menuAudioOptions =
 	};
 
 
+
 // Video Options menu.
 extern Menu	menuVideoOptions =
 	{
@@ -1657,6 +1710,15 @@ extern Menu	menuVideoOptions =
 
 	// Position info.
 		{	// x, y, w, h, sPosX, sPosY, sItemSpacingY, sIndicatorSpacingX,
+#if defined(PLATFORM_PS3)
+		MENU_RECT_LG,					// menu x, y, w, h
+		-60,								// menu header x offset
+		MENU_HEAD_Y_LG,				// menu header y offset
+		MENU_ITEM_X_LG,				// menu items x offset
+		MENU_ITEM_Y_LG,				// menu items y offset
+		MENU_ITEM_SPACE_Y_LG,		// vertical space between menu items
+		MENU_ITEM_IND_SPACE_X_LG,	// horizontal space between indicator and menu items
+#else
 		MENU_RECT_SM,					// menu x, y, w, h
 		-60,								// menu header x offset
 		MENU_HEAD_Y_SM,				// menu header y offset
@@ -1664,11 +1726,16 @@ extern Menu	menuVideoOptions =
 		MENU_ITEM_Y_SM,				// menu items y offset
 		MENU_ITEM_SPACE_Y_SM,		// vertical space between menu items
 		MENU_ITEM_IND_SPACE_X_SM,	// horizontal space between indicator and menu items
+#endif
 		},
 
 	// Background info.
 		{	// pszFile, u32BackColor
+#if defined(PLATFORM_PS3)
+		MENU_BG_LG, 
+#else
 		MENU_BG_SM, 
+#endif
 		MENU_BG_COLOR,		// Background color.
 		PAL_SET_START,		// Starting palette index to set.
 		PAL_SET_NUM,		// Number of entries to set.
@@ -1686,7 +1753,11 @@ extern Menu	menuVideoOptions =
 
 	// Header and its font info.
 		{	// pszHeaderText, pszFontFile, sHeight, u32ForeColor, u32BackColor, u32ShadowColor.
+#if defined(PLATFORM_PS3)
+		ms_szPs3DisplayTitle,
+#else
 		g_pszVideoMenu_Title,
+#endif
 		SMASH_FONT,
 		HEAD_FONT_HEIGHT,	// Height of font.
 		HEAD_COLOR,			// Text RGBA.
@@ -1696,7 +1767,11 @@ extern Menu	menuVideoOptions =
 	// Font info.
 		{	// pszFile, sHeight, u32ForeColor, u32BackColor, u32ShadowColor
 		SMASH_FONT,
+#if defined(PLATFORM_PS3)
+		ITEM_FONT_HEIGHT_SMALLER,	// Height of font.
+#else
 		ITEM_FONT_HEIGHT,	// Height of font.
+#endif
 		ITEM_COLOR,			// Text RGBA.
 		ITEM_SHADOW_COLOR	// Text Shadow RGBA.
 		},
@@ -1725,8 +1800,20 @@ extern Menu	menuVideoOptions =
 		
 	// Menu items.
 		{	// pszText,					sEnabled,	pmenu,					pgui
+#if defined(PLATFORM_PS3)
+			{ ms_szPs3DisplayGamma,		TRUE,			NULL,						NULL,				},
+			{ ms_szPs3DisplaySat,		TRUE,			NULL,						NULL,				},
+			{ ms_szPs3DisplayColor,		TRUE,			NULL,						NULL,				},
+			{ ms_szPs3DisplayOverscan,	TRUE,			NULL,						NULL,				},
+			{ ms_szPs3DisplayAspect,	TRUE,			NULL,						NULL,				},
+			{ ms_szPs3DisplayFilter,	TRUE,			NULL,						NULL,				},
+			{ ms_szPs3DisplayRes,		TRUE,			NULL,						NULL,				},
+			{ ms_szPs3DisplayDefaults,	TRUE,			NULL,						NULL,				},
+			{ "",							FALSE,		NULL,						NULL,				},
+#else
 			{ g_pszVideoMenu_Gamma,	TRUE,			NULL,						NULL,				},
 			{ "",							FALSE,		NULL,						NULL,				},
+#endif
 			NULL							// Terminates list.
 		},
 	};
@@ -4711,6 +4798,217 @@ static bool PlayOptionsChoice(	// Returns true to accept, false to deny choice.
 // Called to init or kill the video options menu.
 //
 ////////////////////////////////////////////////////////////////////////////////
+#if defined(PLATFORM_PS3)
+//////////////////////////////////////////////////////////////////////////////
+// Opciones > Display (Postal-PS3).
+//
+// Cuatro barras (gamma, saturacion, color, tamanio de pantalla), que se
+// mueven con izquierda/derecha como las del mezclador, y tres opciones que
+// cambian con X (aspecto, filtro, resolucion). Todo se aplica en el momento
+// salvo la resolucion, que se lee al arrancar. Se guarda en POSTAL.INI,
+// seccion [PS3Display].
+//////////////////////////////////////////////////////////////////////////////
+
+typedef struct
+	{
+	int16_t	sMin;
+	int16_t	sMax;
+	} Ps3DispRange;
+
+static const Ps3DispRange ms_aPs3DispRanges[PS3_DISP_NUM_SLIDERS] =
+	{
+		{ -10, 10 },	// gamma
+		{ -10, 10 },	// saturacion
+		{ -10, 10 },	// color
+		{  80, 100 },	// tamanio de pantalla (% de la TV)
+	};
+
+static int16_t* Ps3DispSliderVal(int16_t sItem)
+	{
+	switch (sItem)
+		{
+		case PS3_DISP_GAMMA:		return &g_GameSettings.m_sPs3Gamma;
+		case PS3_DISP_SAT:		return &g_GameSettings.m_sPs3Saturation;
+		case PS3_DISP_COLOR:		return &g_GameSettings.m_sPs3Color;
+		default:						return &g_GameSettings.m_sPs3Overscan;
+		}
+	}
+
+static void Ps3DispSliderText(RScrollBar* psb, int16_t sVal)
+	{
+	RGuiItem*	pguiVal	= psb->GetItemFromId(GUI_ID_VOLUME_VAL);
+	if (pguiVal)
+		{
+		pguiVal->SetText("%d", (int)sVal);
+		pguiVal->Compose();
+		}
+	}
+
+// Pone la barra en el valor guardado sin disparar el callback.
+static void Ps3DispSliderSet(RScrollBar* psb, int16_t sItem)
+	{
+	const Ps3DispRange*	pr	= &ms_aPs3DispRanges[sItem];
+	int16_t	sSteps	= pr->sMax - pr->sMin;
+	int16_t	sVal		= *Ps3DispSliderVal(sItem);
+	if (sVal < pr->sMin) sVal = pr->sMin;
+	if (sVal > pr->sMax) sVal = pr->sMax;
+
+	int32_t	lMin, lMax;
+	psb->GetRange(&lMin, &lMax);
+	int32_t	lRange	= lMax - lMin;
+
+	RScrollBar::UpdatePosCall	upc	= psb->m_upcUser;
+	psb->m_upcUser	= NULL;
+	psb->SetPos(lMin + (int32_t)(sVal - pr->sMin) * lRange / sSteps);
+	psb->m_upcUser	= upc;
+
+	Ps3DispSliderText(psb, sVal);
+	}
+
+static void Ps3DispScrollUpdate(	// Returns nothing.
+	RScrollBar* psb)					// Scrollbar that got updated.
+	{
+	int16_t	sItem		= (int16_t)psb->m_ulUserData;
+	const Ps3DispRange*	pr	= &ms_aPs3DispRanges[sItem];
+	int16_t	sSteps	= pr->sMax - pr->sMin;
+
+	int32_t	lMin, lMax;
+	psb->GetRange(&lMin, &lMax);
+	int32_t	lRange	= lMax - lMin;
+	if (lRange <= 0)
+		return;
+
+	// Redondeado: la division entera dejaba "agujeros" (ver PainFrequency).
+	int16_t	sVal	= pr->sMin + (int16_t)(((psb->GetPos() - lMin) * sSteps + lRange / 2) / lRange);
+	*Ps3DispSliderVal(sItem)	= sVal;
+	Ps3DispSliderText(psb, sVal);
+	g_GameSettings.Ps3ApplyDisplay();
+	}
+
+static void Ps3DispUpdateTexts(Menu* pmenu)
+	{
+	RTxt*	ptxt;
+	if ((ptxt = (RTxt*)pmenu->ami[PS3_DISP_ASPECT].pgui) != NULL)
+		{
+		ptxt->SetText("%s", g_GameSettings.m_sPs3Stretch ? "STRETCH" : "ORIGINAL");
+		ptxt->Compose();
+		}
+	if ((ptxt = (RTxt*)pmenu->ami[PS3_DISP_FILTER].pgui) != NULL)
+		{
+		ptxt->SetText("%s", g_GameSettings.m_sPs3Smooth ? "SMOOTH" : "SHARP");
+		ptxt->Compose();
+		}
+	if ((ptxt = (RTxt*)pmenu->ami[PS3_DISP_RES].pgui) != NULL)
+		{
+		ptxt->SetText("%s", g_GameSettings.m_sPs3WideScreen ? "854X480" : "640X480");
+		ptxt->Compose();
+		}
+	}
+
+static int16_t VideoOptionsInit(	// Returns 0 on success, non-zero to cancel menu.
+	Menu*	pmenuCur,					// Current menu.
+	int16_t	sInit)						// TRUE, if initializing; FALSE, if killing.
+	{
+	int16_t	sRes	= 0;
+	int16_t	i;
+
+	if (sInit != FALSE)
+		{
+		RGuiItem::ms_print.SetFont(DEFAULT_GUI_FONT_HEIGHT, &g_fontPostal);
+
+		for (i = 0; i < PS3_DISP_NUM_SLIDERS && sRes == 0; i++)
+			{
+			if (rspGetResourceInstance(&g_resmgrShell, GUI_VOLUME_FILE, (RScrollBar**)&(pmenuCur->ami[i].pgui)) == 0)
+				{
+				RScrollBar*	psb	= (RScrollBar*)(pmenuCur->ami[i].pgui);
+				psb->m_ulUserData	= i;
+				int32_t	lMin, lMax;
+				psb->GetRange(&lMin, &lMax);
+				int16_t	sSteps	= ms_aPs3DispRanges[i].sMax - ms_aPs3DispRanges[i].sMin;
+				psb->m_lButtonIncDec	= (lMax - lMin) / sSteps;
+				if (psb->m_lButtonIncDec < 1)
+					psb->m_lButtonIncDec	= 1;
+				psb->m_lTrayIncDec	= psb->m_lButtonIncDec;
+				psb->m_upcUser			= Ps3DispScrollUpdate;
+				Ps3DispSliderSet(psb, i);
+				}
+			else
+				{
+				TRACE("VideoOptionsInit(): no se pudo cargar %s\n", GUI_VOLUME_FILE);
+				sRes	= 1;
+				}
+			}
+
+		for (i = PS3_DISP_ASPECT; i <= PS3_DISP_RES && sRes == 0; i++)
+			{
+			if (rspGetResourceInstance(&g_resmgrShell, PLAYER_COLOR_GUI_FILE, (RTxt**)&(pmenuCur->ami[i].pgui)) != 0)
+				{
+				TRACE("VideoOptionsInit(): no se pudo cargar %s\n", PLAYER_COLOR_GUI_FILE);
+				sRes	= 2;
+				}
+			}
+
+		Ps3DispUpdateTexts(pmenuCur);
+		}
+
+	// Al salir (o si algo fallo) se libera todo.
+	if (sInit == FALSE || sRes != 0)
+		{
+		for (i = 0; i <= PS3_DISP_RES; i++)
+			{
+			if (pmenuCur->ami[i].pgui != NULL)
+				rspReleaseResourceInstance(&g_resmgrShell, &(pmenuCur->ami[i].pgui));
+			}
+		}
+
+	return sRes;
+	}
+
+static bool VideoOptionsChoice(	// Returns true to accept, false to deny choice.
+	Menu*	pmenuCurrent,				// Current menu.
+	int16_t	sMenuItem)					// Item chosen or -1 for change of focus.
+	{
+	if (sMenuItem == -1)
+		PlaySample(g_smidMenuItemChange, SampleMaster::UserFeedBack);
+	else
+		PlaySample(g_smidMenuItemSelect, SampleMaster::UserFeedBack);
+
+	switch (sMenuItem)
+		{
+		case PS3_DISP_ASPECT:
+			g_GameSettings.m_sPs3Stretch	= !g_GameSettings.m_sPs3Stretch;
+			break;
+		case PS3_DISP_FILTER:
+			g_GameSettings.m_sPs3Smooth	= !g_GameSettings.m_sPs3Smooth;
+			break;
+		case PS3_DISP_RES:
+			g_GameSettings.m_sPs3WideScreen	= !g_GameSettings.m_sPs3WideScreen;
+			break;
+		case PS3_DISP_DEFAULTS:
+			{
+			int16_t	sWide	= g_GameSettings.m_sPs3WideScreen;
+			CGameSettings::Ps3DisplayDefaults(&g_GameSettings);
+			// La resolucion no se toca: se cambia a mano (pide reiniciar).
+			g_GameSettings.m_sPs3WideScreen	= sWide;
+			int16_t	i;
+			for (i = 0; i < PS3_DISP_NUM_SLIDERS; i++)
+				{
+				if (pmenuCurrent->ami[i].pgui != NULL)
+					Ps3DispSliderSet((RScrollBar*)pmenuCurrent->ami[i].pgui, i);
+				}
+			break;
+			}
+		default:
+			return true;
+		}
+
+	g_GameSettings.Ps3ApplyDisplay();
+	Ps3DispUpdateTexts(pmenuCurrent);
+	return true;
+	}
+
+#else	// !PLATFORM_PS3
+
 static int16_t VideoOptionsInit(	// Returns 0 on success, non-zero to cancel menu.
 	Menu*	pmenuCur,					// Current menu.
 	int16_t	sInit)						// TRUE, if initializing; FALSE, if killing.
@@ -4780,6 +5078,7 @@ static bool VideoOptionsChoice(	// Returns true to accept, false to deny choice.
 
 	return bAcceptChoice;
 	}
+#endif	// PLATFORM_PS3
 
 ////////////////////////////////////////////////////////////////////////////////
 //

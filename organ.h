@@ -30,6 +30,12 @@
 #include "WishPiX/Menu/menu.h"
 
 // Choice callback from menu.
+#if defined(PLATFORM_PS3)
+// Lineas que el sound test reescribe (numero y nombre del sonido).
+extern char g_szPs3OrganLine1[];
+extern char g_szPs3OrganLine2[];
+#endif
+
 extern bool Organ_MenuChoice(	// Returns true to accept choice, false to deny.
 	Menu*	pmenuCurrent,			// Current menu.
 	int16_t	sMenuItem);				// Item chosen.

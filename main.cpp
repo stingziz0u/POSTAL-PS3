@@ -166,6 +166,9 @@
 // Variables/data
 ////////////////////////////////////////////////////////////////////////////////
 int wideScreenWidth;
+#if defined(PLATFORM_PS3)
+static int16_t ms_sPs3WideScreen = 0;	// [PS3Display] WideScreen
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////
 // Function prototypes
@@ -186,6 +189,13 @@ static int16_t SetupVideo(					// Returns 0 on success.
 	wideScreenWidth = 850;
 #elif defined(PANDORA)
 	wideScreenWidth = 800;
+#elif defined(PLATFORM_PS3)
+	// Opciones > Display > Resolucion ([PS3Display] WideScreen): 640x480
+	// (4:3, el original) o 854x480 (16:9: se ve mas mapa). Se aplica al
+	// arrancar; la RSX lo escala a 720p.
+	wideScreenWidth = ms_sPs3WideScreen ? 854 : 640;
+	sDeviceWidth = wideScreenWidth;
+	sDeviceHeight = 480;
 #else
 	//wideScreenWidth = 640;
 
@@ -791,6 +801,10 @@ int main(int argc, char **argv)
 		prefs.GetVal("Video", "DeviceWidth", MAIN_SCREEN_MIN_WIDTH, &sDeviceWidth);
 		prefs.GetVal("Video", "DeviceHeight", MAIN_SCREEN_MIN_HEIGHT, &sDeviceHeight);
 		prefs.GetVal("Video", "UseCurrentDeviceDimensions", 1, &sUseCurrentDeviceDimensions);
+#if defined(PLATFORM_PS3)
+		prefs.GetVal("PS3Display", "WideScreen", 0, &ms_sPs3WideScreen);
+		sUseCurrentDeviceDimensions = 0;
+#endif
 
 		// Get audio preferences
 		int16_t	sAudioSamplesPerSec;

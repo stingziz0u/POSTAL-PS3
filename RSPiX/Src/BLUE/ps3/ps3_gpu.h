@@ -114,6 +114,7 @@ int  GPU_Height(void);
    area (percent, 50..100). */
 void GPU_SetScreen(int w, int h, int aw, int ah);
 void GPU_SetFit(int percent);
+void GPU_SetStretch(int on);       /* [Postal] fill the fit area, ignore the aspect */
 void GPU_SetFilter2D(int linear); /* the 2D screen: nearest or bilinear */
 void GPU_SetSmooth(int on);       /* world textures filtered */
 void GPU_SetLock30(int on);       /* at most 30 flips per second */

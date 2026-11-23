@@ -345,7 +345,8 @@ int16_t RFont::Save(RFile* pcf)
 			if (pfs->m_ppimCharacters[i])
 				{
 				pcf->Write("LETTER_");
-				pcf->Write((uint8_t*)&i);
+				uint8_t	ucLetter	= (uint8_t)i;	// el valor, no el primer byte (big endian)
+				pcf->Write(&ucLetter);
 				pfs->m_ppimCharacters[i]->Save(pcf);
 				}
 			}

@@ -35,6 +35,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <string.h>
+#include <math.h>
 
 #include "Blue.h"
 #include "ORANGE/CDT/slist.h"
@@ -49,7 +50,8 @@
 
 #define SET(ptr, val)		( ((ptr) != NULL) ? *(ptr) = (val) : 0)
 
-// Porcion de la TV que usa la imagen (overscan), como CrispyCell.
+// Porcion de la TV que usa la imagen (overscan), como CrispyCell. Se cambia
+// desde Opciones > Display (PS3_Display_SetOverscan).
 #define PS3_SCREEN_FIT		90
 
 //////////////////////////////////////////////////////////////////////////////
@@ -87,6 +89,18 @@ static U8					au8MapGreen[256];			// Map of green intensities to hardware
 static U8					au8MapBlue[256];			// Map of blue intensities to hardware
 
 static int16_t				asPalEntryLocks[256];	// TRUE, if an indexed entry is locked.
+
+// Opciones > Display: la paleta que ve la TV pasa por gamma, saturacion y
+// temperatura de color antes de ir al RSX. Son 256 entradas: se recalcula
+// en la CPU cuando cambia la paleta o un ajuste, sin tocar los shaders.
+static int					ms_iDispGamma = 0;		// -10..10
+static int					ms_iDispSaturation = 0;	// -10..10
+static int					ms_iDispColor = 0;		// -10 (frio)..10 (calido)
+static int					ms_iDispOverscan = PS3_SCREEN_FIT;
+static int					ms_iDispStretch = 0;
+static int					ms_iDispSmooth = 1;
+static U8					au8GammaLut[256];
+static int					ms_iGammaLutReady = 0;
 
 //////////////////////////////////////////////////////////////////////////////
 // Clipping (sin cambios respecto de la version de Unix).
@@ -433,10 +447,14 @@ extern int16_t rspSetVideoMode(	// Returns 0 if successfull, non-zero otherwise
 		PalettedTexturePointer = new U8[FramebufferWidth * FramebufferHeight];
 	memset(PalettedTexturePointer, 0, FramebufferWidth * FramebufferHeight);
 
-	// 640x480 se ve 4:3, centrado dentro del area segura de la TV.
-	GPU_SetScreen(FramebufferWidth, FramebufferHeight, 4, 3);
-	GPU_SetFit(PS3_SCREEN_FIT);
-	GPU_SetFilter2D(1);		// 640 -> 960 no es entero: bilineal
+	// Pixeles cuadrados: 640x480 se ve 4:3 y 854x480 16:9, centrado dentro
+	// del area segura de la TV. Overscan, estirar y filtro vienen de
+	// Opciones > Display (por defecto 90%, aspecto real, bilineal: 640 -> 960
+	// no es entero).
+	GPU_SetScreen(FramebufferWidth, FramebufferHeight, FramebufferWidth, FramebufferHeight);
+	GPU_SetFit(ms_iDispOverscan);
+	GPU_SetStretch(ms_iDispStretch);
+	GPU_SetFilter2D(ms_iDispSmooth);
 	GPU_SetPerfLog(1);		// fps en el log cada 10 segundos
 
 	ms_iPalDirty = 1;
@@ -471,6 +489,85 @@ extern void rspCacheDirtyRect(
 // Presentacion: lo llama rspDoSystem() (Bmain.cpp), como en SDL.
 //////////////////////////////////////////////////////////////////////////////
 
+static inline int ClampByte(double d)
+	{
+	if (d <= 0.0)
+		return 0;
+	if (d >= 255.0)
+		return 255;
+	return (int)(d + 0.5);
+	}
+
+static void BuildGammaLut(void)
+	{
+	// +10 = 1.5 (mas claro), -10 = 0.5 (mas oscuro), 0 = identidad.
+	double dGamma = 1.0 + ms_iDispGamma * 0.05;
+	int i;
+	for (i = 0; i < 256; i++)
+		au8GammaLut[i] = (U8)ClampByte(255.0 * pow(i / 255.0, 1.0 / dGamma));
+	ms_iGammaLutReady = 1;
+	}
+
+// Una entrada de la paleta del juego, como la ve la TV.
+static void DisplayColor(int r, int g, int b, U8* pu8Out)
+	{
+	if (ms_iDispSaturation != 0 || ms_iDispColor != 0)
+		{
+		double dSat = 1.0 + ms_iDispSaturation * 0.1;		// 0 (gris) .. 2
+		double dTemp = ms_iDispColor * 0.015;				// +-15% rojo/azul
+		double dLuma = 0.299 * r + 0.587 * g + 0.114 * b;
+		double dR = (dLuma + (r - dLuma) * dSat) * (1.0 + dTemp);
+		double dG = (dLuma + (g - dLuma) * dSat) * (1.0 + dTemp * 0.2);
+		double dB = (dLuma + (b - dLuma) * dSat) * (1.0 - dTemp);
+		r = ClampByte(dR);
+		g = ClampByte(dG);
+		b = ClampByte(dB);
+		}
+
+	pu8Out[0] = au8GammaLut[r];
+	pu8Out[1] = au8GammaLut[g];
+	pu8Out[2] = au8GammaLut[b];
+	}
+
+extern void PS3_Display_SetColor(int16_t sGamma, int16_t sSaturation, int16_t sColor)
+	{
+	if (sGamma < -10) sGamma = -10;
+	if (sGamma > 10) sGamma = 10;
+	if (sSaturation < -10) sSaturation = -10;
+	if (sSaturation > 10) sSaturation = 10;
+	if (sColor < -10) sColor = -10;
+	if (sColor > 10) sColor = 10;
+
+	if (!ms_iGammaLutReady || sGamma != ms_iDispGamma)
+		{
+		ms_iDispGamma = sGamma;
+		BuildGammaLut();
+		}
+	ms_iDispSaturation = sSaturation;
+	ms_iDispColor = sColor;
+	ms_iPalDirty = 1;
+	}
+
+extern void PS3_Display_SetOverscan(int16_t sPercent)
+	{
+	if (sPercent < 80) sPercent = 80;
+	if (sPercent > 100) sPercent = 100;
+	ms_iDispOverscan = sPercent;
+	GPU_SetFit(ms_iDispOverscan);
+	}
+
+extern void PS3_Display_SetStretch(int16_t sStretch)
+	{
+	ms_iDispStretch = sStretch ? 1 : 0;
+	GPU_SetStretch(ms_iDispStretch);
+	}
+
+extern void PS3_Display_SetSmooth(int16_t sSmooth)
+	{
+	ms_iDispSmooth = sSmooth ? 1 : 0;
+	GPU_SetFilter2D(ms_iDispSmooth);
+	}
+
 extern void rspPresentFrame(void)
 	{
 	if (PalettedTexturePointer == NULL || !GPU_Ready())
@@ -480,12 +577,10 @@ extern void rspPresentFrame(void)
 		{
 		U8 au8Rgb[768];
 		int i;
+		if (!ms_iGammaLutReady)
+			BuildGammaLut();
 		for (i = 0; i < 256; i++)
-			{
-			au8Rgb[i * 3 + 0] = apeRed[i];
-			au8Rgb[i * 3 + 1] = apeGreen[i];
-			au8Rgb[i * 3 + 2] = apeBlue[i];
-			}
+			DisplayColor(apeRed[i], apeGreen[i], apeBlue[i], &au8Rgb[i * 3]);
 		GPU_SetPalette(au8Rgb);
 		ms_iPalDirty = 0;
 		}

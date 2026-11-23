@@ -282,6 +282,9 @@ CGameSettings::CGameSettings(void)
 
 	m_sGammaVal						= 128;
 	m_sUseCurrentDeviceDimensions = 0;
+#if defined(PLATFORM_PS3)
+	Ps3DisplayDefaults(this);
+#endif
 
 	m_sAlphaBlend					= TRUE;
 	m_sXRayEffect					= TRUE;					
@@ -535,6 +538,16 @@ int16_t CGameSettings::LoadPrefs(
 	}
 
 	pPrefs->GetVal("Video", "GammaVal", m_sGammaVal, &m_sGammaVal);
+#if defined(PLATFORM_PS3)
+	pPrefs->GetVal("PS3Display", "Gamma", m_sPs3Gamma, &m_sPs3Gamma);
+	pPrefs->GetVal("PS3Display", "Saturation", m_sPs3Saturation, &m_sPs3Saturation);
+	pPrefs->GetVal("PS3Display", "Color", m_sPs3Color, &m_sPs3Color);
+	pPrefs->GetVal("PS3Display", "Overscan", m_sPs3Overscan, &m_sPs3Overscan);
+	pPrefs->GetVal("PS3Display", "Stretch", m_sPs3Stretch, &m_sPs3Stretch);
+	pPrefs->GetVal("PS3Display", "Smooth", m_sPs3Smooth, &m_sPs3Smooth);
+	pPrefs->GetVal("PS3Display", "WideScreen", m_sPs3WideScreen, &m_sPs3WideScreen);
+	Ps3ApplyDisplay();
+#endif
 	pPrefs->GetVal("Video", "UseCurrentDeviceDimensions", m_sUseCurrentDeviceDimensions, &m_sUseCurrentDeviceDimensions);
 	pPrefs->GetVal("Video", "GameFilmScale", m_dGameFilmScale, &m_dGameFilmScale);
 	pPrefs->GetVal("Video", "EditorViewWidth", m_sEditorViewWidth, &m_sEditorViewWidth);
@@ -580,6 +593,28 @@ int16_t CGameSettings::LoadPrefs(
 //////////////////////////////////////////////////////////////////////////////
 // Write settings that are stored in preference file
 //////////////////////////////////////////////////////////////////////////////
+#if defined(PLATFORM_PS3)
+void CGameSettings::Ps3DisplayDefaults(CGameSettings* pgs)
+	{
+	pgs->m_sPs3Gamma			= 0;
+	pgs->m_sPs3Saturation	= 0;
+	pgs->m_sPs3Color			= 0;
+	pgs->m_sPs3Overscan		= 90;
+	pgs->m_sPs3Stretch		= FALSE;
+	pgs->m_sPs3Smooth			= TRUE;
+	pgs->m_sPs3WideScreen	= FALSE;
+	}
+
+// Manda los ajustes de Display al RSX (la resolucion solo al arrancar).
+void CGameSettings::Ps3ApplyDisplay(void)
+	{
+	PS3_Display_SetColor(m_sPs3Gamma, m_sPs3Saturation, m_sPs3Color);
+	PS3_Display_SetOverscan(m_sPs3Overscan);
+	PS3_Display_SetStretch(m_sPs3Stretch);
+	PS3_Display_SetSmooth(m_sPs3Smooth);
+	}
+#endif
+
 int16_t CGameSettings::SavePrefs(
 	RPrefs* pPrefs)
 	{
@@ -615,6 +650,15 @@ int16_t CGameSettings::SavePrefs(
 	pPrefs->SetVal("Audio", "PainFrequency", m_sPainFrequency);
 
 	pPrefs->SetVal("Video", "GammaVal", m_sGammaVal);
+#if defined(PLATFORM_PS3)
+	pPrefs->SetVal("PS3Display", "Gamma", m_sPs3Gamma);
+	pPrefs->SetVal("PS3Display", "Saturation", m_sPs3Saturation);
+	pPrefs->SetVal("PS3Display", "Color", m_sPs3Color);
+	pPrefs->SetVal("PS3Display", "Overscan", m_sPs3Overscan);
+	pPrefs->SetVal("PS3Display", "Stretch", m_sPs3Stretch);
+	pPrefs->SetVal("PS3Display", "Smooth", m_sPs3Smooth);
+	pPrefs->SetVal("PS3Display", "WideScreen", m_sPs3WideScreen);
+#endif
 	pPrefs->SetVal("Video", "GameFilmScale", m_dGameFilmScale);
 	pPrefs->SetVal("Video", "EditorViewWidth", m_sEditorViewWidth);
 	pPrefs->SetVal("Video", "EditorViewHeight", m_sEditorViewHeight);

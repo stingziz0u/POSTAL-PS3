@@ -333,7 +333,7 @@ int16_t GetXInputStateNoUpdate(XInputState* xis)
 	else
 		xis->AxisState[7] = XInputState::None;
 	if ((u32Axes & RSP_JOY_U_POS) && (ms_XInputState.AxisState[8] == XInputState::Release))
-		xis->AxisState[8] = ms_XInputState.AxisState[4] = XInputState::Press;
+		xis->AxisState[8] = ms_XInputState.AxisState[8] = XInputState::Press;	// era [4]
 	else if ((u32Axes & RSP_JOY_U_POS) && (ms_XInputState.AxisState[8] == XInputState::Press))
 		xis->AxisState[8] = XInputState::None;
 	else if (!(u32Axes & RSP_JOY_U_POS) && (ms_XInputState.AxisState[8] == XInputState::Press))

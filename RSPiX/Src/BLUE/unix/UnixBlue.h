@@ -91,6 +91,14 @@ extern int32_t macReserveMemBytes;
 	// guarda su configuracion). Lo registra game.cpp.
 	extern void (*g_pfnPS3SaveOnExit)(void);
 
+	// PS3: Opciones > Display (Bdisp.cpp). Gamma, saturacion y color van de
+	// -10 a 10 (0 = como el original); overscan es el % de la TV que usa la
+	// imagen (80..100).
+	extern void PS3_Display_SetColor(int16_t sGamma, int16_t sSaturation, int16_t sColor);
+	extern void PS3_Display_SetOverscan(int16_t sPercent);
+	extern void PS3_Display_SetStretch(int16_t sStretch);
+	extern void PS3_Display_SetSmooth(int16_t sSmooth);
+
 	// PS3: TRACE() va al log del USRDIR (con tope de lineas, ver ps3_log.c) y
 	// un ASSERT() que falla queda registrado pero NO corta el juego: la
 	// version de PC se publico sin asserts, asi que abortar aca seria un
