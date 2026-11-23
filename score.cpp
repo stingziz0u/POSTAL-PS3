@@ -187,6 +187,9 @@
 
 #include "RSPiX.h"
 #include <stdint.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
 #include "score.h"
 #include "dude.h"
 #include "toolbar.h"
@@ -254,6 +257,103 @@ extern bool EnableSteamCloud;
 
 CScoreboard g_scoreboard;
 RPrint		ms_print;
+
+//////////////////////////////////////////////////////////////////////////////
+// Texto de la barra de arriba con la barra mas ancha que 640.
+//
+// Los textos (g_apszScoreDisplayText) separan las columnas con espacios,
+// pensados para 640 de ancho: con la barra a 854 todo quedaba amontonado a
+// la izquierda ("Hostiles" en el medio). Se corta el texto donde hay 3 o mas
+// espacios seguidos y se reubica cada parte: la primera queda donde estaba,
+// la ultima con el mismo margen derecho que tenia a 640, y las del medio
+// con el centro en la misma proporcion del ancho.
+//////////////////////////////////////////////////////////////////////////////
+#define SCORE_LAYOUT_W		(640 - 2 * 2)	// 2 = STATUS_PRINT_X
+#define SCORE_MAX_SEGS		8
+
+static int16_t ms_sScoreSpreadW = SCORE_LAYOUT_W;	// ancho real (rcDst.sW)
+
+static void ScorePrintSpread(RImage* pim, int16_t sX, int16_t sY, const char* pszFormat, ...)
+	{
+	char	szLine[512];
+	va_list	varp;
+	va_start(varp, pszFormat);
+	vsnprintf(szLine, sizeof(szLine), pszFormat, varp);
+	va_end(varp);
+
+	if (ms_sScoreSpreadW <= SCORE_LAYOUT_W + 8)
+		{
+		ms_print.print(pim, sX, sY, "%s", szLine);
+		return;
+		}
+
+	// Partes: [inicio, fin) de cada columna.
+	int16_t	asStart[SCORE_MAX_SEGS], asEnd[SCORE_MAX_SEGS];
+	int16_t	sNumSegs	= 0;
+	int16_t	i			= 0;
+	int16_t	sLen		= (int16_t)strlen(szLine);
+	while (i < sLen && sNumSegs < SCORE_MAX_SEGS)
+		{
+		int16_t	sSegStart	= i;
+		// La primera conserva los espacios de adelante (sangria original).
+		if (sNumSegs > 0)
+			{
+			while (i < sLen && szLine[i] == ' ')
+				i++;
+			sSegStart = i;
+			}
+		else
+			{
+			while (i < sLen && szLine[i] == ' ')
+				i++;
+			}
+		if (i >= sLen)
+			break;
+		// Hasta 3 espacios seguidos.
+		while (i < sLen && !(szLine[i] == ' ' && i + 2 < sLen && szLine[i + 1] == ' ' && szLine[i + 2] == ' '))
+			i++;
+		int16_t	sSegEnd	= i;
+		while (sSegEnd > sSegStart && szLine[sSegEnd - 1] == ' ')
+			sSegEnd--;
+		asStart[sNumSegs]	= sSegStart;
+		asEnd[sNumSegs]	= sSegEnd;
+		sNumSegs++;
+		}
+
+	if (sNumSegs < 2)
+		{
+		ms_print.print(pim, sX, sY, "%s", szLine);
+		return;
+		}
+
+	char	szPart[512];
+	for (int16_t sSeg = 0; sSeg < sNumSegs; sSeg++)
+		{
+		// Donde arrancaba esta parte a 640 y cuanto mide.
+		memcpy(szPart, szLine, asStart[sSeg]);
+		szPart[asStart[sSeg]] = '\0';
+		int16_t	sOrigX	= (asStart[sSeg] > 0) ? ms_print.GetWidth(szPart) : 0;
+		int16_t	sPartLen	= asEnd[sSeg] - asStart[sSeg];
+		memcpy(szPart, szLine + asStart[sSeg], sPartLen);
+		szPart[sPartLen] = '\0';
+		int16_t	sPartW	= ms_print.GetWidth(szPart);
+
+		int16_t	sNewX;
+		if (sSeg == 0)
+			sNewX	= sOrigX;
+		else if (sSeg == sNumSegs - 1)
+			{
+			int16_t	sRightGap	= SCORE_LAYOUT_W - (sOrigX + sPartW);
+			if (sRightGap < 0)
+				sRightGap = 0;
+			sNewX	= ms_sScoreSpreadW - sRightGap - sPartW;
+			}
+		else
+			sNewX	= (int16_t)((int32_t)(sOrigX + sPartW / 2) * ms_sScoreSpreadW / SCORE_LAYOUT_W) - sPartW / 2;
+
+		ms_print.print(pim, sX + sNewX, sY, "%s", szPart);
+		}
+	}
 
 static int32_t	ms_lScoreMaxTimeOut;		// Optional score timeout (max time spent
 												// on score screen).
@@ -453,6 +553,7 @@ bool ScoreUpdateDisplay(RImage* pim, RRect* prc, CRealm* pRealm, CNetClient* pcl
 		gsStatusFontForeIndex, 
 		gsStatusFontBackIndex, 
 		gsStatusFontShadowIndex);
+		ms_sScoreSpreadW	= rcDst.sW;
 
 		// Set print/clip to area.
 		// instead of clearing, drop the special backdrop.
@@ -597,7 +698,7 @@ bool ScoreUpdateDisplay(RImage* pim, RRect* prc, CRealm* pRealm, CNetClient* pcl
 
 			case CRealm::Standard:
 				ms_print.SetDestination(pim, &rcDst);
-				ms_print.print(
+				ScorePrintSpread(
 					pim, 
 					rcDst.sX, 
 					rcDst.sY, 
@@ -613,7 +714,7 @@ bool ScoreUpdateDisplay(RImage* pim, RRect* prc, CRealm* pRealm, CNetClient* pcl
 
 			case CRealm::Timed:
 				ms_print.SetDestination(pim, &rcDst);
-				ms_print.print(
+				ScorePrintSpread(
 					pim,
 					rcDst.sX,
 					rcDst.sY,
@@ -627,7 +728,7 @@ bool ScoreUpdateDisplay(RImage* pim, RRect* prc, CRealm* pRealm, CNetClient* pcl
 
 			case CRealm::TimedGoal:
 				ms_print.SetDestination(pim, &rcDst);
-				ms_print.print(
+				ScorePrintSpread(
 					pim,
 					rcDst.sX,
 					rcDst.sY,
@@ -642,7 +743,7 @@ bool ScoreUpdateDisplay(RImage* pim, RRect* prc, CRealm* pRealm, CNetClient* pcl
 
 			case CRealm::TimedFlag:
 				ms_print.SetDestination(pim, &rcDst);
-				ms_print.print(
+				ScorePrintSpread(
 					pim,
 					rcDst.sX,
 					rcDst.sY,
@@ -655,7 +756,7 @@ bool ScoreUpdateDisplay(RImage* pim, RRect* prc, CRealm* pRealm, CNetClient* pcl
 
 			case CRealm::Goal:
 				ms_print.SetDestination(pim, &rcDst);
-				ms_print.print(
+				ScorePrintSpread(
 					pim,
 					rcDst.sX,
 					rcDst.sY,
@@ -670,7 +771,7 @@ bool ScoreUpdateDisplay(RImage* pim, RRect* prc, CRealm* pRealm, CNetClient* pcl
 
 			case CRealm::CaptureFlag:
 				ms_print.SetDestination(pim, &rcDst);
-				ms_print.print(
+				ScorePrintSpread(
 					pim,
 					rcDst.sX,
 					rcDst.sY,
@@ -683,7 +784,7 @@ bool ScoreUpdateDisplay(RImage* pim, RRect* prc, CRealm* pRealm, CNetClient* pcl
 
 			case CRealm::Checkpoint:
 				ms_print.SetDestination(pim, &rcDst);
-				ms_print.print(
+				ScorePrintSpread(
 					pim,
 					rcDst.sX,
 					rcDst.sY,

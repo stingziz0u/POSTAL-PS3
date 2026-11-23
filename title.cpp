@@ -652,13 +652,18 @@ extern int16_t EndTitle(void)				// Returns 0 if successfull, non-zero otherwise
 		// Lock the RSPiX composite buffer so we can access it.
 		rspLockBuffer();
 
-		// Erase progress meter
-		RRect	rcClip(0, 440, 640, 40);
+		// Erase progress meter.  Estaba fijo en (0,440) de una pantalla de
+		// 640x480; con una pantalla mas grande la imagen va centrada y ese
+		// rectangulo le cortaba una franja negra. Va relativo al area de
+		// 640x480 del medio.
+		int16_t	sOffX	= (g_pimScreenBuf->m_sWidth - 640) / 2;
+		int16_t	sOffY	= (g_pimScreenBuf->m_sHeight - 480) / 2;
+		RRect	rcClip(sOffX, sOffY + 440, 640, 40);
 		rspRect(
 			RSP_BLACK_INDEX,
 			g_pimScreenBuf,
-			0,
-			440,
+			sOffX,
+			sOffY + 440,
 			640,
 			40,
 			&rcClip);

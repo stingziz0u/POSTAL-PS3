@@ -1003,7 +1003,7 @@ extern void CutSceneStart(
 			ms_pCut->m_pimBGLayer,								// Src.
 			ms_pCut->m_pimDst,									// Dst.
 			PROGRESS_BOX_X, PROGRESS_BOX_Y,					// Src.
-			PROGRESS_BOX_X, PROGRESS_BOX_Y,					// Dst.
+			BG_X + PROGRESS_BOX_X, BG_Y + PROGRESS_BOX_Y,	// Dst (la imagen va centrada).
 			PROGRESS_BOX_WIDTH, PROGRESS_BOX_HEIGHT,		// Both.
 			NULL,														// Dst.
 			&rcBGClipper);											// Src.
@@ -1089,14 +1089,14 @@ extern int16_t CutSceneConfig(
 			ms_pCut->m_pimBGLayer,								// Src.
 			ms_pCut->m_pimDst,									// Dst.
 			PROGRESS_BOX_X, PROGRESS_BOX_Y,					// Src.
-			PROGRESS_BOX_X, PROGRESS_BOX_Y,					// Dst.
+			BG_X + PROGRESS_BOX_X, BG_Y + PROGRESS_BOX_Y,	// Dst (la imagen va centrada).
 			PROGRESS_BOX_WIDTH, PROGRESS_BOX_HEIGHT,		// Both.
 			NULL,														// Dst.
 			&rcBGClipper);											// Src.
 
 		rspUnlockBuffer();
 
-		rspUpdateDisplay(PROGRESS_BOX_X, PROGRESS_BOX_Y, PROGRESS_BOX_WIDTH, PROGRESS_BOX_HEIGHT);
+		rspUpdateDisplay(BG_X + PROGRESS_BOX_X, BG_Y + PROGRESS_BOX_Y, PROGRESS_BOX_WIDTH, PROGRESS_BOX_HEIGHT);
 		}
 
 	// Clear RFile hook so nothing gets drawn after this
@@ -1217,14 +1217,14 @@ static void CutScene_RFileCallback(int32_t lBytes)
 						ms_pCut->m_pimBGLayer,								// Src.
 						ms_pCut->m_pimDst,									// Dst.
 						PROGRESS_BOX_X, PROGRESS_BOX_Y,					// Src.
-						PROGRESS_BOX_X, PROGRESS_BOX_Y,					// Dst.
+						BG_X + PROGRESS_BOX_X, BG_Y + PROGRESS_BOX_Y,	// Dst (la imagen va centrada).
 						PROGRESS_BOX_WIDTH, PROGRESS_BOX_HEIGHT,		// Both.
 						NULL,														// Dst.
 						&rcBGClipper);											// Src.
 
 					rspUnlockBuffer();
 
-					rspUpdateDisplay(PROGRESS_BOX_X, PROGRESS_BOX_Y, PROGRESS_BOX_WIDTH, PROGRESS_BOX_HEIGHT);
+					rspUpdateDisplay(BG_X + PROGRESS_BOX_X, BG_Y + PROGRESS_BOX_Y, PROGRESS_BOX_WIDTH, PROGRESS_BOX_HEIGHT);
 					
 					// Do an update
 					UpdateSystem();
