@@ -917,8 +917,11 @@ extern void CutSceneStart(
 	print.SetColor(ms_pCut->m_ucForeText, 0, ms_pCut->m_ucShadowText);
 	print.SetEffectAbs(RPrint::SHADOW_X, 2);
 	print.SetEffectAbs(RPrint::SHADOW_Y, 2);
+	// NAME_Y es de un layout de 640x480; con una pantalla mas alta la imagen va
+	// centrada y el titulo quedaba arriba de ella (a 1280x720, fuera de la
+	// parte que se ve: cortado). Va corrido igual que la imagen.
 	print.print(((ms_pCut->m_pimTextLayer->m_sWidth - print.GetWidth(ms_pCut->m_szTitle)) / 2),
-		NAME_Y, ms_pCut->m_szTitle);
+		NAME_Y + (ms_pCut->m_pimTextLayer->m_sHeight - 480) / 2, ms_pCut->m_szTitle);
 
 	// Get text to be displayed
 	if (bSimple)
@@ -962,7 +965,8 @@ extern void CutSceneStart(
 	print.SetEffectAbs(RPrint::SHADOW_Y, 1);
 	print.SetWordWrap(TRUE);
 	print.SetColumn(rCrop.sX + MARGIN, rCrop.sY, rCrop.sW - (MARGIN*2), rCrop.sH);
-	print.print(0, TEXT_Y, ms_pCut->m_szText);
+	// TEXT_Y tambien es absoluto de un layout de 640x480 (ver NAME_Y).
+	print.print(0, TEXT_Y + (ms_pCut->m_pimTextLayer->m_sHeight - 480) / 2, ms_pCut->m_szText);
 
 	ms_pCut->m_pimTextLayer->Convert(RImage::FSPR8);
 

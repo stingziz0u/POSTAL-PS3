@@ -5032,6 +5032,8 @@ extern int16_t Play(										// Returns 0 if successfull, non-zero otherwise
 
 						// Start the cutscene
 #if defined(PLATFORM_PS3)
+						// Pantalla de carga: ya no es el juego (recorte de 640x480).
+						ms_bPs3InPlayLoop	= false;
 						// Resolucion cambiada desde el menu de pausa: se aplica
 						// aca, antes de armar el nivel (vista, barras, camara).
 						Ps3ApplyResolution(g_GameSettings.m_sPs3WideScreen);
@@ -5205,7 +5207,10 @@ extern int16_t Play(										// Returns 0 if successfull, non-zero otherwise
 										// Check if core loop is done
 										} while (!playgroup.IsCoreLoopDone(&info));
 #if defined(PLATFORM_PS3)
-									ms_bPs3InPlayLoop	= false;
+									// No se apaga aca: lo que sigue (fundido, fin del
+									// nivel) todavia muestra el juego, y con el recorte de
+									// 640x480 se veia ampliado y corrido. Se apaga antes
+									// de la pantalla de carga siguiente o al salir.
 #endif
 
 									// Set the resource managers to trace uncached loads
@@ -5399,6 +5404,10 @@ extern int16_t Play(										// Returns 0 if successfull, non-zero otherwise
 	rspRect(RSP_BLACK_INDEX, g_pimScreenBuf, 0, 0, g_pimScreenBuf->m_sWidth, g_pimScreenBuf->m_sHeight);
 
 	rspUnlockBuffer();
+
+#if defined(PLATFORM_PS3)
+	ms_bPs3InPlayLoop	= false;
+#endif
 
 	rspUpdateDisplay();
 

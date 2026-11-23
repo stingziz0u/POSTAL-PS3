@@ -316,8 +316,13 @@ public:
 			
 			if (pCur->m_sFontSize) pPrint->SetFont(pCur->m_sFontSize);
 
+			// El guion de los creditos esta escrito para 640 de ancho: las
+			// posiciones se calculan en ese layout y despues se corre todo
+			// junto al medio (wideScreenOffset/2). Antes "desde la derecha"
+			// usaba el ancho real y el centrado sumaba el desplazamiento
+			// entero: con pantallas anchas esas lineas quedaban corridas.
 			int16_t sTabX = pCur->m_sLocalX;
-			if (sTabX < 0) sTabX += sW;	// from the right...
+			if (sTabX < 0) sTabX += 640;	// from the right...
 
 			// each justification needed to select the RPrint cell to use:
 			// RPrint doesn't seem to be justifying correctly...
@@ -343,8 +348,8 @@ public:
 				//--------------------------- Center Justify (about tab)
 				case CTextPhrase::Center: 
 					pPrint->SetJustifyCenter(); 
-					sRadius = MIN(sTabX,int16_t(sW - sTabX));
-					pPrint->SetColumn(sTabX - sRadius + wideScreenOffset,0,
+					sRadius = MIN(sTabX,int16_t(640 - sTabX));
+					pPrint->SetColumn(sTabX - sRadius + wideScreenOffset/2,0,
 						sRadius<<1, m_pimCache->m_sHeight);
 					// trick print into thinking it's a new line!
 					pPrint->print(-1,pCur->m_sLocalY,"%s",pCur->m_szText);
