@@ -1012,6 +1012,7 @@ int16_t SpryLoadConv(			// Returns 0 on success.
 	}
 
 extern int wideScreenWidth;
+extern int g_iHudWidth;		// main.cpp: ancho de las barras del HUD
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1221,7 +1222,7 @@ int16_t CHood::GetResources(void)						// Returns 0 if successfull, non-zero oth
 
 
 		RImage * stretched = new RImage();
-		stretched->CreateImage(wideScreenWidth,m_pimTopBar->GetHeight(),m_pimTopBar->GetType(),0);
+		stretched->CreateImage(g_iHudWidth,m_pimTopBar->GetHeight(),m_pimTopBar->GetType(),0);
 
 		//Here we create a new streched image for widescreen
 		float widthScale = (float)m_pimTopBar->m_sWidth / (float)stretched->m_sWidth;

@@ -139,6 +139,17 @@ void GPU_DrawScreen(const uint8_t *pixels, int key, int kx, int ky, int kw, int 
    instead: the launchers, error screens. */
 void GPU_DrawScreen32(const uint32_t *argb);
 
+/* [Postal] the 8-bit screen as several rectangles: each one takes a source
+   rect of the engine's screen (pixels) and draws it stretched over a dest
+   rect, also in engine screen pixels (the whole screen fills the picture).
+   Used to zoom the 640x480 menus and to scale the HUD bars at 1280x720. */
+typedef struct
+{
+	int sx, sy, sw, sh;
+	int dx, dy, dw, dh;
+} gpu_region_t;
+void GPU_DrawScreenRegions(const uint8_t *pixels, const gpu_region_t *r, int n);
+
 /* Flat color over the whole picture (palette flashes in smooth mode). */
 void GPU_Tint(uint32_t rgba);
 

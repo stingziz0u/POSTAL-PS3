@@ -1891,6 +1891,120 @@ GPU_DrawScreen(const uint8_t *pixels, int key, int kx, int ky, int kw, int kh)
 	ScreenQuad(FP_RGBA, 0xffffffffu, 1.0f, 1.0f);
 }
 
+static void
+RegionQuad(const gpu_region_t *r)
+{
+	static const float identity[16] = {
+		1, 0, 0, 0,
+		0, 1, 0, 0,
+		0, 0, 1, 0,
+		0, 0, 0, 1
+	};
+	float x0 = -1.0f + 2.0f * r->dx / scr_w;
+	float x1 = -1.0f + 2.0f * (r->dx + r->dw) / scr_w;
+	float y0 = 1.0f - 2.0f * r->dy / scr_h;
+	float y1 = 1.0f - 2.0f * (r->dy + r->dh) / scr_h;
+	float u0 = (float)r->sx / scr_w;
+	float u1 = (float)(r->sx + r->sw) / scr_w;
+	float v0 = (float)r->sy / scr_h;
+	float v1 = (float)(r->sy + r->sh) / scr_h;
+	const float corner[6][4] = {
+		{x0, y0, u0, v0},
+		{x1, y0, u1, v0},
+		{x1, y1, u1, v1},
+		{x0, y0, u0, v0},
+		{x1, y1, u1, v1},
+		{x0, y1, u0, v1},
+	};
+	gpu_vert_t *v;
+	u32 off;
+	int i;
+
+	v = RingAlloc(6, &off);
+
+	if (!v)
+	{
+		return;
+	}
+
+	for (i = 0; i < 6; i++)
+	{
+		v[i].x = corner[i][0];
+		v[i].y = corner[i][1];
+		v[i].z = 0.0f;
+		v[i].w = 1.0f;
+		v[i].u = corner[i][2];
+		v[i].v = corner[i][3];
+		v[i].light = 0.0f;
+		v[i].maxrow = 0.0f;
+		v[i].color = 0xffffffffu;
+	}
+
+	SetViewportRect(pic_x, pic_y, pic_w, pic_h);
+	SetMatrixRaw(identity);
+	SetDepth(0, 0);
+	SetColorWrite(1);
+	SetStencil(GPU_STENCIL_OFF);
+	SetFP(FP_RGBA);
+	BindVertices(off);
+	rsxDrawVertexArray(ctx, GCM_TYPE_TRIANGLES, 0, 6);
+}
+
+void
+GPU_DrawScreenRegions(const uint8_t *pixels, const gpu_region_t *r, int n)
+{
+	u32 pitch = SCREEN_MAX_W * 4;
+	u32 *img;
+	gcmTexture gt;
+	int x, y, i;
+
+	if (!ready || !in_frame)
+	{
+		return;
+	}
+
+	img = scr_img[cur];
+
+	for (y = 0; y < scr_h; y++)
+	{
+		const u8 *s = pixels + y * scr_w;
+		u32 *d = (u32 *)((u8 *)img + y * pitch);
+
+		for (x = 0; x < scr_w; x++)
+		{
+			d[x] = pal32[s[x]];
+		}
+
+		FlushRange(d, (u32)scr_w * 4);
+	}
+
+	memset(&gt, 0, sizeof(gt));
+	gt.format = GCM_TEXTURE_FORMAT_A8R8G8B8 | GCM_TEXTURE_FORMAT_LIN;
+	gt.mipmap = 1;
+	gt.dimension = GCM_TEXTURE_DIMS_2D;
+	gt.cubemap = GCM_FALSE;
+	gt.remap = TEX_REMAP;
+	gt.width = (u16)scr_w;
+	gt.height = (u16)scr_h;
+	gt.depth = 1;
+	gt.location = GCM_LOCATION_RSX;
+	gt.pitch = pitch;
+	gt.offset = scr_img_offset[cur];
+
+	BindTexture(0, &gt, filter2d);
+	st_tex = NULL;
+	SetBlend(GPU_BLEND_NONE);
+
+	/* the parts of the picture no rect covers stay black */
+	for (i = 0; i < n; i++)
+	{
+		if (r[i].sw > 0 && r[i].sh > 0 && r[i].dw > 0 && r[i].dh > 0)
+		{
+			RegionQuad(&r[i]);
+		}
+	}
+}
+
 void
 GPU_DrawScreen32(const uint32_t *argb)
 {

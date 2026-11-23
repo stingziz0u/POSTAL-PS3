@@ -394,13 +394,24 @@
 #define DISP_INFO_INTERVAL					1000	// NEVER EVER MAKE THIS LESS THAN 1!!!!
 #define DISP_INFO_FONT_HEIGHT				15
 
+#if defined(PLATFORM_PS3)
+// A 1280x720: mientras corre el juego (y sin menu encima) el RSX muestra la
+// pantalla entera con el HUD escalado; si no, el recorte de 640x480 del
+// medio (menus, puntajes, pantallas de carga). Ver DrawScreen() en Bdisp.
+static bool ms_bPs3InPlayLoop = false;
+static int Ps3GameplayView(void)
+	{
+	return (ms_bPs3InPlayLoop && GetCurrentMenu() == NULL) ? 1 : 0;
+	}
+#endif
+
 #define VIEW_X									0
 #define VIEW_Y									0 
 #define VIEW_W									wideScreenWidth
-#define VIEW_H									(wideScreenHeight - 80)	// 400 a 480 de alto
+#define VIEW_H									(wideScreenHeight - 2 * g_iHudBarH)	// 400 a 480 de alto
 
 #define FILM_X									0
-#define FILM_Y									40
+#define FILM_Y									g_iHudBarH	// 40; a 720 de alto, 60
 
 // Scaling values
 #define FILM_INCDEC_SCALE					0.05
@@ -414,12 +425,12 @@
 
 #define DUDE_STATUS_RECT_X					0
 #define DUDE_STATUS_RECT_Y					(FILM_Y + VIEW_H)
-#define DUDE_STATUS_RECT_W					(g_pimScreenBuf->m_sWidth - DUDE_STATUS_RECT_X)
+#define DUDE_STATUS_RECT_W					(g_iHudWidth - DUDE_STATUS_RECT_X)
 #define DUDE_STATUS_RECT_H					(g_pimScreenBuf->m_sHeight - DUDE_STATUS_RECT_Y)
 
 #define REALM_STATUS_RECT_X				0
 #define REALM_STATUS_RECT_Y				0
-#define REALM_STATUS_RECT_W				(FILM_X + VIEW_W - REALM_STATUS_RECT_X)
+#define REALM_STATUS_RECT_W				(g_iHudWidth - REALM_STATUS_RECT_X)
 #define REALM_STATUS_RECT_H				40
 
 // No less than this even after scaling.
@@ -5139,6 +5150,10 @@ extern int16_t Play(										// Returns 0 if successfull, non-zero otherwise
 #endif
 									// Inner loop plays current realm until it's done
 									RInputEvent	ie;
+#if defined(PLATFORM_PS3)
+									ms_bPs3InPlayLoop	= true;
+									g_pfnPS3GameplayView	= Ps3GameplayView;
+#endif
 									do	{
 
 										if ((info.Realm()->m_flags.sDifficulty != 11) && (!g_bLastLevelDemo))
@@ -5184,6 +5199,9 @@ extern int16_t Play(										// Returns 0 if successfull, non-zero otherwise
 
 										// Check if core loop is done
 										} while (!playgroup.IsCoreLoopDone(&info));
+#if defined(PLATFORM_PS3)
+									ms_bPs3InPlayLoop	= false;
+#endif
 
 									// Set the resource managers to trace uncached loads
 									g_resmgrGame.TraceUncachedLoads(false);
@@ -5193,7 +5211,7 @@ extern int16_t Play(										// Returns 0 if successfull, non-zero otherwise
 									// If this was the last demo level, then do the martini effect
 									if (g_bLastLevelDemo)
 										{
-										RRect rect(0,40,VIEW_W,VIEW_H);
+										RRect rect(0,FILM_Y,VIEW_W,VIEW_H);
 										MartiniDo(g_pimScreenBuf,
 													 0,
 													 0,

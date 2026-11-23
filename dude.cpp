@@ -3114,7 +3114,14 @@ if (!demoCompat)
 	if (m_dJoyMoveVel > 0)
 		m_dJoyMoveAngle = Ps3ScreenToWorldAngle(m_pRealm, m_dJoyMoveAngle);
 	if (m_bJoyFire)
-		m_dJoyFireAngle = Ps3ScreenToWorldAngle(m_pRealm, m_dJoyFireAngle);
+		{
+		if (g_InputSettings.m_sPs3Aim8Way)
+			// Controles > Aiming: 8 WAY. Como el teclado y la cruceta: de a 45
+			// grados en el mundo, sin la correccion de pantalla.
+			m_dJoyFireAngle = floor(m_dJoyFireAngle / 45.0 + 0.5) * 45.0;
+		else
+			m_dJoyFireAngle = Ps3ScreenToWorldAngle(m_pRealm, m_dJoyFireAngle);
+		}
 #endif
 
 	if (m_dJoyMoveVel > 0 || m_bJoyFire)

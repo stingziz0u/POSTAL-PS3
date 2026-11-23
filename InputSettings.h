@@ -203,6 +203,9 @@ class CInputSettings : CSettings
 
 		int16_t		m_sUseMouse;						// Allow mouse input (for main dude).
 		int16_t     m_sUseNewMouse;
+#if defined(PLATFORM_PS3)
+		int16_t		m_sPs3Aim8Way;						// TRUE: stick derecho en 8 direcciones
+#endif
 
 		int16_t		m_sUseJoy;							// Allow joystick input.
 

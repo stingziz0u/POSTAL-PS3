@@ -102,6 +102,16 @@ static int					ms_iDispSmooth = 1;
 static U8					au8GammaLut[256];
 static int					ms_iGammaLutReady = 0;
 
+// Pantallas de mas de 480 de alto (1280x720). Todo lo que no es el juego
+// (menus, titulos, cinematicas, puntajes) esta hecho para 640x480 y se
+// dibuja centrado: se muestra solo el recorte central de 480 de alto,
+// estirado a toda la pantalla, y se ve igual que a 854x480. En el juego, las
+// barras de arriba y abajo se componen como a 854x480 (ms_iHudWidth x 40) y
+// el RSX las estira a ms_iHudBarH de alto (ver PS3_Display_SetHudLayout).
+static int					ms_iHudWidth = 0;		// 0 = sin escalar el HUD
+static int					ms_iHudBarH = 40;
+int							(*g_pfnPS3GameplayView)(void) = NULL;
+
 //////////////////////////////////////////////////////////////////////////////
 // Clipping (sin cambios respecto de la version de Unix).
 //////////////////////////////////////////////////////////////////////////////
@@ -568,6 +578,57 @@ extern void PS3_Display_SetSmooth(int16_t sSmooth)
 	GPU_SetFilter2D(ms_iDispSmooth);
 	}
 
+extern void PS3_Display_SetHudLayout(int16_t sHudWidth, int16_t sBarH)
+	{
+	ms_iHudWidth	= sHudWidth;
+	ms_iHudBarH		= sBarH;
+	}
+
+// El cuadro a la TV: entero, o por partes en pantallas de mas de 480.
+static void DrawScreen(void)
+	{
+	int iW = FramebufferWidth;
+	int iH = FramebufferHeight;
+
+	if (iH <= 480)
+		{
+		GPU_DrawScreen(PalettedTexturePointer, -1, 0, 0, 0, 0);
+		return;
+		}
+
+	gpu_region_t	ar[3];
+	bool	bGameplay	= (g_pfnPS3GameplayView != NULL && g_pfnPS3GameplayView() != 0);
+
+	if (bGameplay)
+		{
+		if (ms_iHudWidth <= 0)
+			{
+			GPU_DrawScreen(PalettedTexturePointer, -1, 0, 0, 0, 0);
+			return;
+			}
+
+		int iBar = ms_iHudBarH;
+		// Barra de arriba: compuesta en (0,0) hudW x 40.
+		ar[0].sx = 0;	ar[0].sy = 0;	ar[0].sw = ms_iHudWidth;	ar[0].sh = 40;
+		ar[0].dx = 0;	ar[0].dy = 0;	ar[0].dw = iW;				ar[0].dh = iBar;
+		// El juego, 1:1.
+		ar[1].sx = 0;	ar[1].sy = iBar;	ar[1].sw = iW;	ar[1].sh = iH - 2 * iBar;
+		ar[1].dx = 0;	ar[1].dy = iBar;	ar[1].dw = iW;	ar[1].dh = iH - 2 * iBar;
+		// Barra de abajo: compuesta en (0, alto - iBar) hudW x 40.
+		ar[2].sx = 0;	ar[2].sy = iH - iBar;	ar[2].sw = ms_iHudWidth;	ar[2].sh = 40;
+		ar[2].dx = 0;	ar[2].dy = iH - iBar;	ar[2].dw = iW;				ar[2].dh = iBar;
+		GPU_DrawScreenRegions(PalettedTexturePointer, ar, 3);
+		}
+	else
+		{
+		// Recorte central de 480 de alto con el aspecto de la pantalla.
+		int iCw = iW * 480 / iH;
+		ar[0].sx = (iW - iCw) / 2;	ar[0].sy = (iH - 480) / 2;	ar[0].sw = iCw;	ar[0].sh = 480;
+		ar[0].dx = 0;					ar[0].dy = 0;					ar[0].dw = iW;		ar[0].dh = iH;
+		GPU_DrawScreenRegions(PalettedTexturePointer, ar, 1);
+		}
+	}
+
 extern void rspPresentFrame(void)
 	{
 	if (PalettedTexturePointer == NULL || !GPU_Ready())
@@ -586,7 +647,7 @@ extern void rspPresentFrame(void)
 		}
 
 	GPU_BeginFrame();
-	GPU_DrawScreen(PalettedTexturePointer, -1, 0, 0, 0, 0);
+	DrawScreen();
 	GPU_EndFrame();
 
 	PS3_Debug_Frame();

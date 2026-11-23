@@ -99,6 +99,13 @@ extern int32_t macReserveMemBytes;
 	extern void PS3_Display_SetStretch(int16_t sStretch);
 	extern void PS3_Display_SetSmooth(int16_t sSmooth);
 
+	// PS3: a 1280x720, ancho al que se componen las barras del HUD y alto
+	// reservado para cada una (el RSX las estira). Lo pone main.cpp.
+	extern void PS3_Display_SetHudLayout(int16_t sHudWidth, int16_t sBarH);
+	// PS3: lo registra play.cpp; devuelve 1 si en pantalla esta el juego (sin
+	// menu encima). Si no, a 1280x720 se muestra el recorte de 640x480.
+	extern int (*g_pfnPS3GameplayView)(void);
+
 	// PS3: TRACE() va al log del USRDIR (con tope de lineas, ver ps3_log.c) y
 	// un ASSERT() que falla queda registrado pero NO corta el juego: la
 	// version de PC se publico sin asserts, asi que abortar aca seria un

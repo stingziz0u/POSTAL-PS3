@@ -95,6 +95,7 @@
 #endif
 
 extern int wideScreenWidth;
+extern int g_iHudWidth;		// main.cpp: ancho de las barras del HUD
 
 
 extern RFont g_fontBig;	// I hope this one is OK....
@@ -358,7 +359,7 @@ public:
 
 			ms_pimCompositeBufferScaled = new RImage;
 			ms_pimCompositeBufferScaled->CreateImage(
-				wideScreenWidth, //HACK HACK
+				g_iHudWidth, //HACK HACK (a 1280x720 se compone a 854 y el RSX la estira)
 				pHood->m_pimEmptyBar->m_sHeight,
 				RImage::BMP8);
 			}

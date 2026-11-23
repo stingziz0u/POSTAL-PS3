@@ -293,6 +293,9 @@ CInputSettings::CInputSettings(void)
 	m_sUseMouse						    = FALSE;
 	m_sUseNewMouse						= FALSE;
 #if defined(PLATFORM_PS3)
+	m_sPs3Aim8Way						= FALSE;
+#endif
+#if defined(PLATFORM_PS3)
 	m_sUseJoy							= TRUE;
 #else
 	m_sUseJoy							= FALSE;
@@ -409,6 +412,7 @@ int16_t CInputSettings::LoadPrefs(
 	m_sUseJoy		= TRUE;
 	m_sUseMouse		= FALSE;
 	m_sUseNewMouse	= FALSE;
+	pPrefs->GetVal("Input", "PS3Aim8Way", m_sPs3Aim8Way, &m_sPs3Aim8Way);
 
 	// Layout guardado de una version anterior: se reemplaza por el actual.
 	int16_t sLayout = 0;
@@ -450,6 +454,7 @@ int16_t CInputSettings::SavePrefs(
 	pPrefs->SetVal("Input", "UseNewMouse", m_sUseNewMouse);
 #if defined(PLATFORM_PS3)
 	pPrefs->SetVal("Input", "PS3JoyLayout", (int16_t)PS3_JOY_LAYOUT);
+	pPrefs->SetVal("Input", "PS3Aim8Way", m_sPs3Aim8Way);
 #endif
 
 	pPrefs->SetVal("Input", "UseJoystick", m_sUseJoy);

@@ -167,6 +167,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 int wideScreenWidth;
 int wideScreenHeight = 480;
+int g_iHudWidth = 640;
+int g_iHudBarH = 40;
 #if defined(PLATFORM_PS3)
 static int16_t ms_sPs3WideScreen = 0;	// [PS3Display] WideScreen
 #endif
@@ -203,6 +205,20 @@ static int16_t SetupVideo(					// Returns 0 on success.
 		}
 	sDeviceWidth = wideScreenWidth;
 	sDeviceHeight = wideScreenHeight;
+	// A 1280x720 las barras se componen como a 854x480 (854 x 40) y el RSX
+	// las estira 1.5x (60 de alto): mismas proporciones y texto legible.
+	if (wideScreenHeight > 480)
+		{
+		g_iHudWidth	= wideScreenWidth * 480 / wideScreenHeight;
+		g_iHudBarH	= 40 * wideScreenHeight / 480;
+		PS3_Display_SetHudLayout(g_iHudWidth, g_iHudBarH);
+		}
+	else
+		{
+		g_iHudWidth	= wideScreenWidth;
+		g_iHudBarH	= 40;
+		PS3_Display_SetHudLayout(0, 40);
+		}
 #else
 	//wideScreenWidth = 640;
 
@@ -216,6 +232,9 @@ static int16_t SetupVideo(					// Returns 0 on success.
 		wideScreenWidth = 480 * sWidth / sHeight;
 	else // fallback to specified resolution
 		wideScreenWidth = 480 * sDeviceWidth / sDeviceHeight;
+#endif
+#if !defined(PLATFORM_PS3)
+	g_iHudWidth = wideScreenWidth;
 #endif
 	// If "use current settings" is specified, we get the current device settings
 	// instead of using those specified in the prefs file.

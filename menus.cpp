@@ -810,6 +810,14 @@ static char	ms_szPs3DisplayDefaults[]	= "RESTORE DEFAULTS";
 #define PS3_DISP_RES			6
 #define PS3_DISP_DEFAULTS	7
 #define PS3_DISP_NUM_SLIDERS	4
+
+// Opciones > Controls (Postal-PS3): botones del DS3 y modo de apuntado.
+static char	ms_szPs3ControlsTitle[]		= "CONTROLS";
+static char	ms_szPs3ControlsButtons[]	= "BUTTONS";
+static char	ms_szPs3ControlsAim[]		= "AIMING";
+#define PS3_CTRL_BUTTONS	0
+#define PS3_CTRL_AIM			1
+extern Menu	menuPs3Controls;
 #endif
 
 #if defined(PLATFORM_PS3)
@@ -1330,7 +1338,7 @@ extern Menu	menuOptions =
 #if defined(PLATFORM_PS3)
 			// Solo mando: "Controles" va directo a los botones del DS3 (el
 			// menu de controles original es de teclado y mouse).
-			{ g_pszOptionsMenu_Controls,		TRUE,			&menuJoystick,			NULL,	},
+			{ g_pszOptionsMenu_Controls,		TRUE,			&menuPs3Controls,		NULL,	},
 #else
 			{ g_pszOptionsMenu_Controls,		TRUE,			&menuControls,			NULL,	},
 #endif
@@ -1817,6 +1825,88 @@ extern Menu	menuVideoOptions =
 			NULL							// Terminates list.
 		},
 	};
+
+#if defined(PLATFORM_PS3)
+static int16_t Ps3ControlsInit(Menu* pmenuCur, int16_t sInit);
+static bool Ps3ControlsChoice(Menu* pmenuCurrent, int16_t sMenuItem);
+
+extern Menu	menuPs3Controls =
+	{
+	CONTROLS_MENU_ID,
+
+	// Position info.
+		{	// x, y, w, h, sPosX, sPosY, sItemSpacingY, sIndicatorSpacingX,
+		MENU_RECT_MD,					// menu x, y, w, h
+		-60,								// menu header x offset
+		MENU_HEAD_Y_MD,				// menu header y offset
+		MENU_ITEM_X_MD,				// menu items x offset
+		MENU_ITEM_Y_MD,				// menu items y offset
+		MENU_ITEM_SPACE_Y_MD,		// vertical space between menu items
+		MENU_ITEM_IND_SPACE_X_MD,	// horizontal space between indicator and menu items
+		},
+
+	// Background info.
+		{	// pszFile, u32BackColor
+		MENU_BG_MD, 
+		MENU_BG_COLOR,		// Background color.
+		PAL_SET_START,		// Starting palette index to set.
+		PAL_SET_NUM,		// Number of entries to set.
+		PAL_MAP_START,		// Starting index of palette entries that can be mapped to.
+		PAL_MAP_NUM,		// Number of palette entries that can be mapped to.
+		},
+
+	// GUI settings.
+		{	// sTransparent.
+		TRUE,		// TRUE if GUI is to be BLiT with transparency.
+		},
+
+	// Flags.
+		(MenuFlags)(MenuPosCenter | MenuBackTiled | MenuItemTextShadow | MenuHeaderTextShadow | MenuHeaderTextCenter | MenuColumnizeGuis),
+
+	// Header and its font info.
+		{	// pszHeaderText, pszFontFile, sHeight, u32ForeColor, u32BackColor, u32ShadowColor.
+		ms_szPs3ControlsTitle,
+		SMASH_FONT,
+		HEAD_FONT_HEIGHT,	// Height of font.
+		HEAD_COLOR,			// Text RGBA.
+		HEAD_SHADOW_COLOR	// Text Shadow RGBA.
+		},
+
+	// Font info.
+		{	// pszFile, sHeight, u32ForeColor, u32BackColor, u32ShadowColor
+		SMASH_FONT,
+		ITEM_FONT_HEIGHT,	// Height of font.
+		ITEM_COLOR,			// Text RGBA.
+		ITEM_SHADOW_COLOR	// Text Shadow RGBA.
+		},
+
+	// Menu indicator.
+		{	// pszFile, type
+		MENU_INDICATOR,
+		RImage::FSPR8,
+		},
+
+	// Menu callbacks.
+		{	// fnInit, fnChoice,
+		Ps3ControlsInit,		// Called before menu is initialized.
+		Ps3ControlsChoice,	// Called when item is chosen.
+		},
+
+	// Menu auto items.
+		{	// sDefaultItem, sCancelItem,
+		0,		// Menu item (index in ami[]) selected initially.
+		-1,	// Menu item (index in ami[]) chosen on cancel.
+		},
+		
+	// Menu items.
+		{	// pszText,						sEnabled,	pmenu,				pgui
+			{ ms_szPs3ControlsButtons,	TRUE,			&menuJoystick,		NULL,	},
+			{ ms_szPs3ControlsAim,		TRUE,			NULL,					NULL,	},
+			{ "",								FALSE,		NULL,					NULL,	},
+			NULL							// Terminates list.
+		},
+	};
+#endif
 
 // Controls menu.
 extern Menu	menuControls =
@@ -4799,6 +4889,56 @@ static bool PlayOptionsChoice(	// Returns true to accept, false to deny choice.
 //
 ////////////////////////////////////////////////////////////////////////////////
 #if defined(PLATFORM_PS3)
+//////////////////////////////////////////////////////////////////////////////
+// Opciones > Controls (Postal-PS3): Buttons (los botones del DS3) y Aiming:
+// 360 (el angulo del stick derecho tal cual) u 8 WAY (de a 45 grados, como
+// se sentia antes del patch 7).
+//////////////////////////////////////////////////////////////////////////////
+static void Ps3ControlsUpdateText(Menu* pmenu)
+	{
+	RTxt*	ptxt	= (RTxt*)pmenu->ami[PS3_CTRL_AIM].pgui;
+	if (ptxt != NULL)
+		{
+		ptxt->SetText("%s", g_InputSettings.m_sPs3Aim8Way ? "8 WAY" : "360");
+		ptxt->Compose();
+		}
+	}
+
+static int16_t Ps3ControlsInit(Menu* pmenuCur, int16_t sInit)
+	{
+	int16_t	sRes	= 0;
+	if (sInit != FALSE)
+		{
+		RGuiItem::ms_print.SetFont(DEFAULT_GUI_FONT_HEIGHT, &g_fontPostal);
+		if (rspGetResourceInstance(&g_resmgrShell, PLAYER_COLOR_GUI_FILE, (RTxt**)&(pmenuCur->ami[PS3_CTRL_AIM].pgui)) != 0)
+			{
+			TRACE("Ps3ControlsInit(): no se pudo cargar %s\n", PLAYER_COLOR_GUI_FILE);
+			sRes	= 1;
+			}
+		Ps3ControlsUpdateText(pmenuCur);
+		}
+
+	if ((sInit == FALSE || sRes != 0) && pmenuCur->ami[PS3_CTRL_AIM].pgui != NULL)
+		rspReleaseResourceInstance(&g_resmgrShell, &(pmenuCur->ami[PS3_CTRL_AIM].pgui));
+
+	return sRes;
+	}
+
+static bool Ps3ControlsChoice(Menu* pmenuCurrent, int16_t sMenuItem)
+	{
+	if (sMenuItem == -1)
+		PlaySample(g_smidMenuItemChange, SampleMaster::UserFeedBack);
+	else
+		PlaySample(g_smidMenuItemSelect, SampleMaster::UserFeedBack);
+
+	if (sMenuItem == PS3_CTRL_AIM)
+		{
+		g_InputSettings.m_sPs3Aim8Way	= !g_InputSettings.m_sPs3Aim8Way;
+		Ps3ControlsUpdateText(pmenuCurrent);
+		}
+	return true;
+	}
+
 //////////////////////////////////////////////////////////////////////////////
 // Opciones > Display (Postal-PS3).
 //
