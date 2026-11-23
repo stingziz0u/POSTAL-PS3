@@ -192,6 +192,12 @@ void CCamera::Snap(void)
 	// Tell scene to render itself onto film
 	m_pScene->Render(m_sScene2FilmX, m_sScene2FilmY, m_pimFilm, &rFilmClip);
 */
+#if defined(PLATFORM_PS3)
+	// A 1280x720 la vista puede ser mas grande que un mapa chico: lo que queda
+	// fuera del mapa se borra (si no, quedan restos de cuadros anteriores).
+	if (m_pHood != 0 && (m_sViewW > m_pHood->GetWidth() || m_sViewH > m_pHood->GetHeight()))
+		rspRect(RSP_BLACK_INDEX, m_pimFilm, m_sFilmViewX, m_sFilmViewY, m_sViewW, m_sViewH);
+#endif
 	// Tell scene to render itself onto film (scene handles clipping)
 	m_pScene->Render(m_sSceneViewX, m_sSceneViewY, m_sViewW, m_sViewH, m_pimFilm, m_sFilmViewX, m_sFilmViewY, m_pHood);
 	}
@@ -259,6 +265,15 @@ void CCamera::Update(void)
 			int16_t sClipY = (m_sSceneViewY + m_sViewH) - m_pHood->GetHeight();
 			if (sClipY > 0)
 				m_sSceneViewY -= sClipY;
+
+#if defined(PLATFORM_PS3)
+			// Vista mas grande que el mapa (1280x720 en un mapa chico): centrado
+			// en vez de pegado arriba a la izquierda.
+			if (m_sViewW > m_pHood->GetWidth())
+				m_sSceneViewX = -(m_sViewW - m_pHood->GetWidth()) / 2;
+			if (m_sViewH > m_pHood->GetHeight())
+				m_sSceneViewY = -(m_sViewH - m_pHood->GetHeight()) / 2;
+#endif
 			}
 		}
 

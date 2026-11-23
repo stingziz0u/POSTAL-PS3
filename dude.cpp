@@ -1137,6 +1137,21 @@ extern bool GetDudeFireAngle(double* d_Angle);
 // Determines the number of elements in the passed array at compile time.
 #define NUM_ELEMENTS(a)		(sizeof(a) / sizeof(a[0]) )
 
+#if defined(PLATFORM_PS3) && defined(ALLOW_TWINSTICK)
+// Angulo en pantalla (0 = derecha, 90 = arriba) -> angulo en el piso del
+// mundo, deshaciendo el achicamiento de Z por la inclinacion de la camara.
+static double Ps3ScreenToWorldAngle(CRealm* prealm, double dScreenAngle)
+	{
+	double dRad	= dScreenAngle * M_PI / 180.0;
+	double dX	= cos(dRad);
+	double dZ	= 0.0;
+	prealm->MapY2DtoZ3D(sin(dRad), &dZ);
+	if (dX == 0.0 && dZ == 0.0)
+		return dScreenAngle;
+	return atan2(dZ, dX) * 180.0 / M_PI;
+	}
+#endif
+
 // Tunable bullet parameters.
 #define MAX_BULLETS_PER_SEC		6
 
@@ -3090,6 +3105,17 @@ if (!demoCompat)
 
 	m_dJoyFireAngle = 0.f;
 	m_bJoyFire = (bCanFire && GetDudeFireAngle(&m_dJoyFireAngle));
+
+#if defined(PLATFORM_PS3)
+	// Los sticks dan la direccion EN PANTALLA, pero la camara mira inclinada:
+	// el eje Z del mundo se ve achicado (y = sin(angulo de vista) * z). Sin
+	// esto, apuntar a 30 grados en pantalla disparaba mas "plano" que el
+	// stick. Se pasa la componente vertical de pantalla a Z del mundo.
+	if (m_dJoyMoveVel > 0)
+		m_dJoyMoveAngle = Ps3ScreenToWorldAngle(m_pRealm, m_dJoyMoveAngle);
+	if (m_bJoyFire)
+		m_dJoyFireAngle = Ps3ScreenToWorldAngle(m_pRealm, m_dJoyFireAngle);
+#endif
 
 	if (m_dJoyMoveVel > 0 || m_bJoyFire)
 	{

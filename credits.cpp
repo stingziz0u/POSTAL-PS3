@@ -129,6 +129,7 @@ SampleMasterID*	g_psmidMusic = &g_smidCreditsMusak;
 
 
 extern int wideScreenWidth;
+extern int wideScreenHeight;
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -406,7 +407,7 @@ public:
 		m_lActivationTime = 0;
 		m_cHead.m_pNext = &m_cTail;
 		m_cTail.m_pPrev = &m_cHead;
-		m_rDisplay = RRect(0,40,wideScreenWidth,360);
+		m_rDisplay = RRect(0,40 + (wideScreenHeight - 480) / 2,wideScreenWidth,360);
 		m_dScrollRate = 0.1;	// 100 seconds per screen
 		m_sNumBackgrounds = 0;
 		m_pCurSceneChange = NULL;
@@ -1133,7 +1134,7 @@ int16_t Credits(SampleMasterID* pMusic,
 	
 	//------------------------------------------------------------------------------
 	// Begin scrolling loop....
-    RRect rect(0,80,wideScreenWidth,320);
+    RRect rect(0,80 + (wideScreenHeight - 480) / 2,wideScreenWidth,320);
 	if (ScrollPage(szBackground,szCredits,0.12,&rect) != SUCCESS)
 		{
 		// USER aborted!

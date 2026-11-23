@@ -147,6 +147,18 @@ static void ReadStick(int iRawX, int iRawY, double dDeadzone,
 	if (dY > 1.0) dY = 1.0;
 	if (dY < -1.0) dY = -1.0;
 
+	// Los sticks del DS3 no dan un circulo: cada eje satura (0 o 255) bastante
+	// antes del borde, asi que empujado a fondo el punto cae en un cuadrado.
+	// Cerca de las diagonales los dos ejes quedan al maximo y todo da 45: se
+	// siente como 8 direcciones. Cuadrado -> circulo (mapeo de Fong): no toca
+	// el centro, saca la "pegada" a las diagonales y deja la magnitud en 0..1.
+	{
+	double dCx = dX * sqrt(1.0 - dY * dY * 0.5);
+	double dCy = dY * sqrt(1.0 - dX * dX * 0.5);
+	dX = dCx;
+	dY = dCy;
+	}
+
 	double dMag = sqrt(dX * dX + dY * dY);
 	if (dMag <= dDeadzone)
 		{

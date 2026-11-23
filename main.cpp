@@ -166,6 +166,7 @@
 // Variables/data
 ////////////////////////////////////////////////////////////////////////////////
 int wideScreenWidth;
+int wideScreenHeight = 480;
 #if defined(PLATFORM_PS3)
 static int16_t ms_sPs3WideScreen = 0;	// [PS3Display] WideScreen
 #endif
@@ -190,12 +191,18 @@ static int16_t SetupVideo(					// Returns 0 on success.
 #elif defined(PANDORA)
 	wideScreenWidth = 800;
 #elif defined(PLATFORM_PS3)
-	// Opciones > Display > Resolucion ([PS3Display] WideScreen): 640x480
-	// (4:3, el original) o 854x480 (16:9: se ve mas mapa). Se aplica al
-	// arrancar; la RSX lo escala a 720p.
-	wideScreenWidth = ms_sPs3WideScreen ? 854 : 640;
+	// Opciones > Display > Resolucion ([PS3Display] WideScreen): 0 = 640x480
+	// (4:3, el original), 1 = 854x480 (16:9: se ve mas mapa), 2 = 1280x720
+	// (16:9 nativo de la salida: mucho mas mapa, la interfaz queda del mismo
+	// tamanio en pixeles). Se aplica al arrancar; la RSX lo escala a la TV.
+	switch (ms_sPs3WideScreen)
+		{
+		case 1:	wideScreenWidth = 854;	wideScreenHeight = 480;	break;
+		case 2:	wideScreenWidth = 1280;	wideScreenHeight = 720;	break;
+		default:	wideScreenWidth = 640;	wideScreenHeight = 480;	break;
+		}
 	sDeviceWidth = wideScreenWidth;
-	sDeviceHeight = 480;
+	sDeviceHeight = wideScreenHeight;
 #else
 	//wideScreenWidth = 640;
 

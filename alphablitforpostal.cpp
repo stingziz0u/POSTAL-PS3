@@ -282,8 +282,6 @@ void	Verify()
 void test(RImage* pimF,RImage* pimB)
 	{
 	int16_t i,smx,smy,smb;
-	int16_t sCenterX = 320;
-	int16_t sCenterY = 240;
 	int16_t sRotX = pimF->m_sWidth>>1;
 	int16_t sRotY =  pimF->m_sHeight>>1;
 
@@ -291,8 +289,12 @@ void test(RImage* pimF,RImage* pimB)
 	RImage* pimBuffer;
 	rspNameBuffers(&pimBuffer);
 
+	// Centro y borrado de la pantalla real (estaban fijos en 640x480).
+	int16_t sCenterX = pimBuffer->m_sWidth / 2;
+	int16_t sCenterY = pimBuffer->m_sHeight / 2;
+
 	rspLockBuffer();
-	rspRect(RSP_BLACK_INDEX,pimBuffer,0,0,640,480);
+	rspRect(RSP_BLACK_INDEX,pimBuffer,0,0,pimBuffer->m_sWidth,pimBuffer->m_sHeight);
 	rspUnlockBuffer();
 
 	rspUpdateDisplay();

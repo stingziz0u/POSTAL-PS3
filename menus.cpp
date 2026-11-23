@@ -4900,7 +4900,11 @@ static void Ps3DispUpdateTexts(Menu* pmenu)
 		}
 	if ((ptxt = (RTxt*)pmenu->ami[PS3_DISP_RES].pgui) != NULL)
 		{
-		ptxt->SetText("%s", g_GameSettings.m_sPs3WideScreen ? "854X480" : "640X480");
+		static const char* const apszRes[]	= { "640X480", "854X480", "1280X720" };
+		int16_t	sRes	= g_GameSettings.m_sPs3WideScreen;
+		if (sRes < 0 || sRes > 2)
+			sRes = 0;
+		ptxt->SetText("%s", apszRes[sRes]);
 		ptxt->Compose();
 		}
 	}
@@ -4982,7 +4986,10 @@ static bool VideoOptionsChoice(	// Returns true to accept, false to deny choice.
 			g_GameSettings.m_sPs3Smooth	= !g_GameSettings.m_sPs3Smooth;
 			break;
 		case PS3_DISP_RES:
-			g_GameSettings.m_sPs3WideScreen	= !g_GameSettings.m_sPs3WideScreen;
+			// 640x480 -> 854x480 -> 1280x720 -> 640x480
+			g_GameSettings.m_sPs3WideScreen	= (g_GameSettings.m_sPs3WideScreen + 1) % 3;
+			if (g_GameSettings.m_sPs3WideScreen < 0)
+				g_GameSettings.m_sPs3WideScreen = 0;
 			break;
 		case PS3_DISP_DEFAULTS:
 			{

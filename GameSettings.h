@@ -207,7 +207,7 @@ class CGameSettings : CSettings
 		int16_t		m_sPs3Overscan;							// % de la TV, 80..100
 		int16_t		m_sPs3Stretch;								// TRUE: llenar la pantalla
 		int16_t		m_sPs3Smooth;								// TRUE: filtro bilineal
-		int16_t		m_sPs3WideScreen;							// TRUE: 854x480 (al reiniciar)
+		int16_t		m_sPs3WideScreen;							// 0 640x480, 1 854x480, 2 1280x720 (al reiniciar)
 
 		static void Ps3DisplayDefaults(CGameSettings* pgs);
 		void Ps3ApplyDisplay(void);

@@ -397,7 +397,7 @@
 #define VIEW_X									0
 #define VIEW_Y									0 
 #define VIEW_W									wideScreenWidth
-#define VIEW_H									400
+#define VIEW_H									(wideScreenHeight - 80)	// 400 a 480 de alto
 
 #define FILM_X									0
 #define FILM_Y									40
