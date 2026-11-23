@@ -493,6 +493,24 @@ extern bool DoPostMenuTrans(void)
 		rspLockBuffer();
 
 		// Restore the original image
+#if defined(PLATFORM_PS3)
+		// La copia de la pantalla se guardo al entrar al menu. Si en el medio
+		// se cambio la resolucion (Display), tiene otro tamanio: copiarla tal
+		// cual la dejaba pegada arriba a la izquierda y recortada (o se salia
+		// del buffer). Va centrada y recortada al tamanio actual, como todo lo
+		// que hay en esas pantallas.
+		if (m_pim->m_sWidth != g_pimScreenBuf->m_sWidth || m_pim->m_sHeight != g_pimScreenBuf->m_sHeight)
+			{
+			int16_t	sW	= MIN(m_pim->m_sWidth, g_pimScreenBuf->m_sWidth);
+			int16_t	sH	= MIN(m_pim->m_sHeight, g_pimScreenBuf->m_sHeight);
+			rspRect(RSP_BLACK_INDEX, g_pimScreenBuf, 0, 0, g_pimScreenBuf->m_sWidth, g_pimScreenBuf->m_sHeight);
+			rspBlit(m_pim, g_pimScreenBuf,
+				(m_pim->m_sWidth - sW) / 2, (m_pim->m_sHeight - sH) / 2,
+				(g_pimScreenBuf->m_sWidth - sW) / 2, (g_pimScreenBuf->m_sHeight - sH) / 2,
+				sW, sH);
+			}
+		else
+#endif
 		rspBlitA(m_pim, g_pimScreenBuf, 0, 0, m_pim->m_sWidth, m_pim->m_sHeight);
 
 		// Unlock now that we're done with the composite buffer.
