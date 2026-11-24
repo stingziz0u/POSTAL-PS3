@@ -64,6 +64,7 @@
 #define LUT_ROWS        64
 
 #define TEX_REMAP       0x00AAE4                     /* identity (ps3gl) */
+#define TEX_REMAP_B8    0x00AAFF                     /* B8: the byte in R, G, B and A */
 #define FREE_DELAY      (FB_COUNT + 2)               /* frames */
 
 static gcmContextData *ctx;
@@ -124,7 +125,7 @@ static rsxVertexProgram *vp;
 static void *vp_ucode;
 static rsxProgramConst *vp_mvp, *vp_params, *vp_texinfo, *vp_params2;
 
-enum { FP_WORLD, FP_SMOOTH, FP_RGBA, FP_COLOR, FP_COUNT };
+enum { FP_WORLD, FP_SMOOTH, FP_RGBA, FP_COLOR, FP_PAL, FP_PAL_SMOOTH, FP_COUNT };
 
 static rsxFragmentProgram *fp[FP_COUNT];
 static u32 fp_offset[FP_COUNT];
@@ -685,7 +686,8 @@ static int
 LoadPrograms(void)
 {
 	static const unsigned char *const fp_data[FP_COUNT] = {
-		r3d_fp_world_fpo, r3d_fp_smooth_fpo, r3d_fp_rgba_fpo, r3d_fp_color_fpo
+		r3d_fp_world_fpo, r3d_fp_smooth_fpo, r3d_fp_rgba_fpo, r3d_fp_color_fpo,
+		r3d_fp_pal_fpo, r3d_fp_pal_smooth_fpo
 	};
 	u32 size;
 	void *ucode;
@@ -1081,7 +1083,9 @@ UpdateLut(void)
 		return;
 	}
 
-	for (r = 0; r < LUT_ROWS; r++)
+	/* without colormaps (Postal) the fragment programs read row 0 only:
+	   a palette fade rewrites 1 KB a frame, not 64 */
+	for (r = 0; r < (colormap_rows ? LUT_ROWS : 1); r++)
 	{
 		const u8 *map = colormaps + (r < colormap_rows ? r : (colormap_rows ? colormap_rows - 1 : 0)) * 256;
 
@@ -1091,7 +1095,7 @@ UpdateLut(void)
 		}
 	}
 
-	FlushRange(dst, 256 * 4 * LUT_ROWS);
+	FlushRange(dst, 256 * 4 * (colormap_rows ? LUT_ROWS : 1));
 	lut_img_version[cur] = lut_version;
 }
 
@@ -1774,6 +1778,8 @@ GPU_End3D(void)
 	SetBlend(GPU_BLEND_NONE);
 }
 
+static int Screen8(const uint8_t *pixels);
+
 static void
 ScreenQuad(int prog, u32 color, float u1, float v1)
 {
@@ -1839,6 +1845,12 @@ GPU_DrawScreen(const uint8_t *pixels, int key, int kx, int ky, int kw, int kh)
 		return;
 	}
 
+	if (key < 0)
+	{
+		ScreenQuad(Screen8(pixels), 0xffffffffu, 1.0f, 1.0f);
+		return;
+	}
+
 	img = scr_img[cur];
 
 	/* through the palette; key pixels inside the view window stay out */
@@ -1892,7 +1904,7 @@ GPU_DrawScreen(const uint8_t *pixels, int key, int kx, int ky, int kw, int kh)
 }
 
 static void
-RegionQuad(const gpu_region_t *r)
+RegionQuad(const gpu_region_t *r, int prog)
 {
 	static const float identity[16] = {
 		1, 0, 0, 0,
@@ -1945,45 +1957,48 @@ RegionQuad(const gpu_region_t *r)
 	SetDepth(0, 0);
 	SetColorWrite(1);
 	SetStencil(GPU_STENCIL_OFF);
-	SetFP(FP_RGBA);
+	SetFP(prog);
 	BindVertices(off);
 	rsxDrawVertexArray(ctx, GCM_TYPE_TRIANGLES, 0, 6);
 }
 
-void
-GPU_DrawScreenRegions(const uint8_t *pixels, const gpu_region_t *r, int n)
+/*
+ * The 8 bit screen as it is (patch 15): one byte a pixel in RSX memory and
+ * the palette on the RSX (r3d_fp_pal: the index looks its color up in the
+ * colormap table's row 0). Before, the PPU put every pixel through the
+ * palette and wrote 4 bytes of it: at 1280x720, 921,600 lookups and 3.6 MB
+ * a frame. The filtered look is r3d_fp_pal_smooth (an index texture can't
+ * be filtered by the hardware). Returns the fragment program to draw with.
+ */
+static int
+Screen8(const uint8_t *pixels)
 {
-	u32 pitch = SCREEN_MAX_W * 4;
-	u32 *img;
+	u8 *img = (u8 *)scr_img[cur];
+	u32 pitch = SCREEN_MAX_W;
 	gcmTexture gt;
-	int x, y, i;
+	float ti[4];
+	int y;
 
-	if (!ready || !in_frame)
+	if (scr_w == (int)pitch)
 	{
-		return;
+		memcpy(img, pixels, (size_t)scr_w * scr_h);
 	}
-
-	img = scr_img[cur];
-
-	for (y = 0; y < scr_h; y++)
+	else
 	{
-		const u8 *s = pixels + y * scr_w;
-		u32 *d = (u32 *)((u8 *)img + y * pitch);
-
-		for (x = 0; x < scr_w; x++)
+		for (y = 0; y < scr_h; y++)
 		{
-			d[x] = pal32[s[x]];
+			memcpy(img + y * pitch, pixels + y * scr_w, (size_t)scr_w);
 		}
-
-		FlushRange(d, (u32)scr_w * 4);
 	}
+
+	FlushRange(img, pitch * (u32)scr_h);
 
 	memset(&gt, 0, sizeof(gt));
-	gt.format = GCM_TEXTURE_FORMAT_A8R8G8B8 | GCM_TEXTURE_FORMAT_LIN;
+	gt.format = GCM_TEXTURE_FORMAT_B8 | GCM_TEXTURE_FORMAT_LIN;
 	gt.mipmap = 1;
 	gt.dimension = GCM_TEXTURE_DIMS_2D;
 	gt.cubemap = GCM_FALSE;
-	gt.remap = TEX_REMAP;
+	gt.remap = TEX_REMAP_B8;
 	gt.width = (u16)scr_w;
 	gt.height = (u16)scr_h;
 	gt.depth = 1;
@@ -1991,16 +2006,38 @@ GPU_DrawScreenRegions(const uint8_t *pixels, const gpu_region_t *r, int n)
 	gt.pitch = pitch;
 	gt.offset = scr_img_offset[cur];
 
-	BindTexture(0, &gt, filter2d);
+	BindTexture(0, &gt, 0);
 	st_tex = NULL;
+	BindLut();
+
+	ti[0] = (float)scr_w;
+	ti[1] = (float)scr_h;
+	ti[2] = 1.0f / scr_w;
+	ti[3] = 1.0f / scr_h;
+	SetVec(vp_texinfo, st_texinfo, &st_texinfo_ok, ti);
+
 	SetBlend(GPU_BLEND_NONE);
+	return filter2d ? FP_PAL_SMOOTH : FP_PAL;
+}
+
+void
+GPU_DrawScreenRegions(const uint8_t *pixels, const gpu_region_t *r, int n)
+{
+	int i, prog;
+
+	if (!ready || !in_frame)
+	{
+		return;
+	}
+
+	prog = Screen8(pixels);
 
 	/* the parts of the picture no rect covers stay black */
 	for (i = 0; i < n; i++)
 	{
 		if (r[i].sw > 0 && r[i].sh > 0 && r[i].dw > 0 && r[i].dh > 0)
 		{
-			RegionQuad(&r[i]);
+			RegionQuad(&r[i], prog);
 		}
 	}
 }

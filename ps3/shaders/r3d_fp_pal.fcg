@@ -1,0 +1,14 @@
+/* Postal-PS3 (patch 15): the engine's 8 bit screen through the palette on
+   the RSX. Unit 0 is the screen (B8, remapped so .r is the index), unit 1
+   the colormap table: Postal has no colormaps, so every row is the
+   palette and row 0 is used. */
+#include "r3d_common.cgh"
+
+void main(float2 tc0 : TEXCOORD0,
+          uniform sampler2D tex : TEXUNIT0, uniform sampler2D lut : TEXUNIT1,
+          out float4 oColor : COLOR)
+{
+    float index = tex2D(tex, tc0).r;
+
+    oColor = Lut(lut, index, 0.0);
+}

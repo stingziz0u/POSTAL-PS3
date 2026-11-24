@@ -338,6 +338,9 @@
 
 #include "RSPiX.h"
 #include "realm.h"
+#ifdef PLATFORM_PS3
+#include "ps3_prof.h"
+#endif
 #include "game.h"
 #include "reality.h"
 #include "score.h"
@@ -1427,6 +1430,9 @@ void CRealm::Update(void)
 	// iCur.  If not, we process iNext--.
 	// Further, if the last item added two things, we need to go back two.
 
+#ifdef PLATFORM_PS3
+	uint64_t u64Ps3Prof = PS3_ProfNow();
+#endif
 	rspStartProfile("Realm Update");
 
 	// Entering update loop.
@@ -1454,6 +1460,9 @@ void CRealm::Update(void)
 	// Leaving update loop.
 	m_bUpdating	= false;
 
+#ifdef PLATFORM_PS3
+	PS3_ProfAdd(PS3_PROF_UPDATE, u64Ps3Prof);
+#endif
 	rspEndProfile("Realm Update");
 	}
 

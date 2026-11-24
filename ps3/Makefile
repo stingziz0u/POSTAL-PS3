@@ -169,6 +169,7 @@ PS3_CXX_SRCS := \
 
 PS3_C_SRCS := \
 	RSPiX/Src/BLUE/ps3/ps3_log.c \
+	RSPiX/Src/BLUE/ps3/ps3_prof.c \
 	RSPiX/Src/BLUE/ps3/ps3_pad.c \
 	RSPiX/Src/BLUE/ps3/ps3_debug.c
 

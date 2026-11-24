@@ -43,6 +43,7 @@
 #include "ps3_gpu.h"
 #include "ps3_log.h"
 #include "ps3_debug.h"
+#include "ps3_prof.h"
 
 //////////////////////////////////////////////////////////////////////////////
 // Module specific macros.
@@ -634,6 +635,7 @@ extern void rspPresentFrame(void)
 	if (PalettedTexturePointer == NULL || !GPU_Ready())
 		return;
 
+	uint64_t u64Ps3Prof = PS3_ProfNow();
 	if (ms_iPalDirty)
 		{
 		U8 au8Rgb[768];
@@ -649,8 +651,10 @@ extern void rspPresentFrame(void)
 	GPU_BeginFrame();
 	DrawScreen();
 	GPU_EndFrame();
+	PS3_ProfAdd(PS3_PROF_PRESENT, u64Ps3Prof);
 
 	PS3_Debug_Frame();
+	PS3_ProfFrame();
 	}
 
 extern void rspUpdateDisplay(void)

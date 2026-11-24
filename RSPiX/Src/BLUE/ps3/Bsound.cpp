@@ -47,6 +47,7 @@
 
 #include "Blue.h"
 #include "ps3_log.h"
+#include "ps3_prof.h"
 
 #define SET(ptr, val)		( ((ptr) != NULL) ? *(ptr) = (val) : 0)
 
@@ -206,6 +207,7 @@ static int FetchChunk(void)
 static void FillBlock(float* pfDst)
 	{
 	int i;
+	uint64_t u64Ps3Prof = PS3_ProfNow();
 
 	SndLock();
 
@@ -260,6 +262,7 @@ static void FillBlock(float* pfDst)
 		}
 
 	SndUnlock();
+	PS3_ProfAdd(PS3_PROF_AUDIO, u64Ps3Prof);
 	}
 
 //////////////////////////////////////////////////////////////////////////////

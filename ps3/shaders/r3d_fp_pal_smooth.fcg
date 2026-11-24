@@ -1,0 +1,23 @@
+/* Postal-PS3 (patch 15): the 8 bit screen through the palette, filtered.
+   An index texture can't be filtered by the hardware (it would blend
+   palette indexes): the four nearest go through the palette and are
+   blended in color, as r3d_fp_smooth does. texinfo is the screen texture's
+   (width, height, 1 / width, 1 / height). */
+#include "r3d_common.cgh"
+
+void main(float2 tc0 : TEXCOORD0, float4 texinfo : TEXCOORD3,
+          uniform sampler2D tex : TEXUNIT0, uniform sampler2D lut : TEXUNIT1,
+          out float4 oColor : COLOR)
+{
+    float2 t = tc0 * texinfo.xy - 0.5;
+    float2 i0 = floor(t);
+    float2 f = t - i0;
+    float2 a = clamp((i0 + 0.5) * texinfo.zw, 0.5 * texinfo.zw, 1.0 - 0.5 * texinfo.zw);
+    float2 b = clamp((i0 + 1.5) * texinfo.zw, 0.5 * texinfo.zw, 1.0 - 0.5 * texinfo.zw);
+    float3 c00 = Lut(lut, tex2D(tex, float2(a.x, a.y)).r, 0.0).rgb;
+    float3 c10 = Lut(lut, tex2D(tex, float2(b.x, a.y)).r, 0.0).rgb;
+    float3 c01 = Lut(lut, tex2D(tex, float2(a.x, b.y)).r, 0.0).rgb;
+    float3 c11 = Lut(lut, tex2D(tex, float2(b.x, b.y)).r, 0.0).rgb;
+
+    oColor = float4(lerp(lerp(c00, c10, f.x), lerp(c01, c11, f.x), f.y), 1.0);
+}

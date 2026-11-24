@@ -1,0 +1,68 @@
+/* ps3_prof.c -- ver ps3_prof.h. */
+
+#include <string.h>
+#include <sys/systime.h>
+#include "ps3_prof.h"
+#include "ps3_log.h"
+
+uint64_t g_au64Ps3Prof[PS3_PROF_COUNT];
+uint32_t g_au32Ps3ProfN[PS3_PROF_COUNT];
+
+static uint64_t ms_u64Start;
+static uint32_t ms_u32Frames;
+
+/* ms por frame de la etapa, en decimas */
+static unsigned PerFrame(int iWhat, double dTicksPerMs)
+{
+	return (unsigned)(g_au64Ps3Prof[iWhat] / dTicksPerMs / ms_u32Frames * 10.0 + 0.5);
+}
+
+void PS3_ProfFrame(void)
+{
+	uint64_t u64Now = PS3_ProfNow();
+	double dTicksPerMs, dMs;
+
+	if (ms_u64Start == 0)
+	{
+		ms_u64Start = u64Now;
+		memset(g_au64Ps3Prof, 0, sizeof(g_au64Ps3Prof));
+		memset(g_au32Ps3ProfN, 0, sizeof(g_au32Ps3ProfN));
+		return;
+	}
+
+	ms_u32Frames++;
+	dTicksPerMs = sysGetTimebaseFrequency() / 1000.0;
+	dMs = (u64Now - ms_u64Start) / dTicksPerMs;
+
+	if (dMs < 10000.0)
+		return;
+
+	/* solo si hubo juego (en los menues no hay Update) */
+	if (g_au32Ps3ProfN[PS3_PROF_UPDATE] > 0)
+	{
+		unsigned uFps = (unsigned)(ms_u32Frames * 10000.0 / dMs + 0.5);
+		unsigned uFrame = (unsigned)(dMs * 10.0 / ms_u32Frames + 0.5);
+		unsigned uUpd = PerFrame(PS3_PROF_UPDATE, dTicksPerMs);
+		unsigned uScene = PerFrame(PS3_PROF_SCENE, dTicksPerMs);
+		unsigned u2D = PerFrame(PS3_PROF_2D, dTicksPerMs);
+		unsigned uAlpha = PerFrame(PS3_PROF_ALPHA, dTicksPerMs);
+		unsigned u3D = PerFrame(PS3_PROF_3D, dTicksPerMs);
+		unsigned uPres = PerFrame(PS3_PROF_PRESENT, dTicksPerMs);
+		unsigned uAudio = PerFrame(PS3_PROF_AUDIO, dTicksPerMs);
+		unsigned uKnown = uUpd + uScene + uPres;
+		unsigned uRest = uFrame > uKnown ? uFrame - uKnown : 0;
+
+		ps3_logf("[perf] %u.%u fps, frame %u.%u ms: logica %u.%u, escena %u.%u "
+			"(2D %u.%u, de eso alfa %u.%u; 3D %u.%u, %u por frame), presentar %u.%u, "
+			"resto %u.%u; audio %u.%u (otro hilo)",
+			uFps / 10, uFps % 10, uFrame / 10, uFrame % 10, uUpd / 10, uUpd % 10,
+			uScene / 10, uScene % 10, u2D / 10, u2D % 10, uAlpha / 10, uAlpha % 10,
+			u3D / 10, u3D % 10, g_au32Ps3ProfN[PS3_PROF_3D] / ms_u32Frames,
+			uPres / 10, uPres % 10, uRest / 10, uRest % 10, uAudio / 10, uAudio % 10);
+	}
+
+	ms_u64Start = u64Now;
+	ms_u32Frames = 0;
+	memset(g_au64Ps3Prof, 0, sizeof(g_au64Ps3Prof));
+	memset(g_au32Ps3ProfN, 0, sizeof(g_au32Ps3ProfN));
+}

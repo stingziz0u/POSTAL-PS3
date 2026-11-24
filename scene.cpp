@@ -320,6 +320,9 @@
 
 #include "RSPiX.h"
 #include "scene.h"
+#ifdef PLATFORM_PS3
+#include "ps3_prof.h"
+#endif
 #include "game.h"
 #include "alphablitforpostal.h"
 #include "reality.h"
@@ -1306,6 +1309,9 @@ void CScene::Render2D(		// Returns nothing.
 	ASSERT(ps2Cur->m_sAlphaLevel >= 0);
 	ASSERT(ps2Cur->m_sAlphaLevel <= 255);
 
+#ifdef PLATFORM_PS3
+	uint64_t u64Ps3Prof = PS3_ProfNow();
+#endif
 	if (ps2Cur->m_pimAlpha != NULL && g_GameSettings.m_sAlphaBlend != FALSE)
 		{
 		// If the alpha level is not opaque . . .
@@ -1334,6 +1340,9 @@ void CScene::Render2D(		// Returns nothing.
 				ps2Cur->m_sY2 + sDstY,		// 2D Dst coord.
 				*prcDstClip);					// Dst clip.
 			}
+#ifdef PLATFORM_PS3
+		PS3_ProfAdd(PS3_PROF_ALPHA, u64Ps3Prof);
+#endif
 		}
 	else
 		{
@@ -1349,6 +1358,9 @@ void CScene::Render2D(		// Returns nothing.
 				ps2Cur->m_sX2 + sDstX,		// 2D Dst coord.
 				ps2Cur->m_sY2 + sDstY,		// 2D Dst coord.
 				prcDstClip);					// Dst clip.
+#ifdef PLATFORM_PS3
+			PS3_ProfAdd(PS3_PROF_ALPHA, u64Ps3Prof);
+#endif
 			}
 		else
 			{
@@ -1435,6 +1447,9 @@ void CScene::Render2D(		// Returns nothing.
 								ps2Cur->m_sX2 + sDstX,		// Destination coordinate in pimDst for pimSrc(0,0).
 								ps2Cur->m_sY2 + sDstY,		// Destination coordinate in pimDst for pimSrc(0,0).
 								*prcDstClip);					// Rectangle to clip Dst to.
+#ifdef PLATFORM_PS3
+						PS3_ProfAdd(PS3_PROF_ALPHA, u64Ps3Prof);
+#endif
 						}
 					}
 				if (sNormalBlit)
@@ -1499,6 +1514,9 @@ void CScene::Render(			// Returns nothing.
 		if (g_bSceneDontBlit == false)
 		{
 		// ****END TEMP****
+#ifdef PLATFORM_PS3
+					uint64_t u64Ps3Prof = PS3_ProfNow();
+#endif
 					Render2D(					// Returns nothing.
 						pimDst,					// Destination image.
 						sDstX,					// Destination 2D x coord.
@@ -1507,6 +1525,9 @@ void CScene::Render(			// Returns nothing.
 						phood,					// Da hood, homey.
 						prcDstClip,				// Dst clip rect.
 						psprXRayee);			// XRayee, if not NULL.
+#ifdef PLATFORM_PS3
+					PS3_ProfAdd(PS3_PROF_2D, u64Ps3Prof);
+#endif
 		// ****TEMP****
 		}
 		// ****END TEMP****
@@ -1515,6 +1536,10 @@ void CScene::Render(			// Returns nothing.
 					}
 
 				case CSprite::Standard3d:	// *** g_bSceneDontBlit is checked inside Render3D() 10/03/99 ***
+					{
+#ifdef PLATFORM_PS3
+					uint64_t u64Ps3Prof = PS3_ProfNow();
+#endif
 					Render3D(					// Returns happy thoughts.
 						pimDst,					// Destination image.
 						sDstX,					// Destination 2D x coord.
@@ -1522,6 +1547,10 @@ void CScene::Render(			// Returns nothing.
 						(CSprite3*)pSprite,	// Tree of 3D sprites to render.
 						phood,					// Da hood, homey.
 						prcDstClip);			// Dst clip rect.
+#ifdef PLATFORM_PS3
+					PS3_ProfAdd(PS3_PROF_3D, u64Ps3Prof);
+#endif
+					}
 
 					break;	// CSprite::Standard3d.
 
@@ -1634,6 +1663,9 @@ void CScene::Render(
 	int16_t sDstY,											// In:  Destination (image) y coord
 	CHood* phood)											// In:  The hood involved.
 	{
+#ifdef PLATFORM_PS3
+	uint64_t u64Ps3Prof = PS3_ProfNow();
+#endif
 	// Init dst clipping rect
 	RRect rDstClip(sDstX, sDstY, sW, sH);
 
@@ -1695,6 +1727,9 @@ void CScene::Render(
 				}
 			}
 		}
+#ifdef PLATFORM_PS3
+	PS3_ProfAdd(PS3_PROF_SCENE, u64Ps3Prof);
+#endif
 	}
 
 

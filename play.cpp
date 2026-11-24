@@ -359,6 +359,9 @@
 #include "toolbar.h"
 #include "title.h"
 #include "credits.h"
+#ifdef PLATFORM_PS3
+#include "ps3_log.h"
+#endif
 #ifdef WIN32
 	#include "log.h"
 #endif
@@ -3821,6 +3824,11 @@ class CPlayRealm : public CPlay
 				// Check if specified file exists
 				if (prealm->DoesFileExist((char*)pinfo->RealmName()))
 					{
+#if defined(PLATFORM_PS3)
+					// patch 15: para leer las lineas [perf] por nivel (sin el
+					// tope de lineas de TRACE)
+					ps3_logf("[perf] nivel: %s", (char*)pinfo->RealmName());
+#endif
 #if defined(PS3_TEST)
 					TRACE("[test] nivel %d (campania %d, n %d): %s\n", (int)(++ms_sPs3TestRealmCount),
 						(int)pinfo->AddOn(), (int)pinfo->RealmNum(), (char*)pinfo->RealmName());
