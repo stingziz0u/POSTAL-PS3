@@ -399,6 +399,38 @@
 // pantalla entera con el HUD escalado; si no, el recorte de 640x480 del
 // medio (menus, puntajes, pantallas de carga). Ver DrawScreen() en Bdisp.
 static bool ms_bPs3InPlayLoop = false;
+
+#if defined(PS3_TEST)
+// Build de prueba: avance automatico de nivel. Si existe USRDIR/autonext.txt,
+// cada nivel termina solo a los N segundos de tiempo de juego (el menu de
+// pausa no cuenta). N = el numero que tenga adentro, o 60 si esta vacio.
+// Para recorrer todo: "ALL LEVELS" (Postal + Special Delivery + Super
+// Postal en orden). L3 sigue pasando de nivel a mano.
+static int32_t	ms_lPs3TestAutoNextMs	= -1;	// -1 = sin leer, 0 = apagado
+static int16_t	ms_sPs3TestRealmCount	= 0;
+
+static int32_t Ps3TestAutoNextMs(void)
+	{
+	if (ms_lPs3TestAutoNextMs < 0)
+		{
+		ms_lPs3TestAutoNextMs	= 0;
+		FILE*	fp	= fopen(FullPathHD("autonext.txt"), "r");
+		if (fp != NULL)
+			{
+			int	iSecs	= 0;
+			if (fscanf(fp, "%d", &iSecs) != 1 || iSecs <= 0)
+				iSecs	= 60;
+			fclose(fp);
+			ms_lPs3TestAutoNextMs	= (int32_t)iSecs * 1000;
+			TRACE("[test] autonext.txt: cada nivel dura %d s\n", iSecs);
+			}
+		else
+			TRACE("[test] sin autonext.txt: niveles a mano (L3 = siguiente)\n");
+		}
+	return ms_lPs3TestAutoNextMs;
+	}
+#endif
+
 static int Ps3GameplayView(void)
 	{
 	return (ms_bPs3InPlayLoop && GetCurrentMenu() == NULL) ? 1 : 0;
@@ -2830,7 +2862,16 @@ class CPlayInput : public CPlay
 								// Build de prueba: L3 termina el nivel sin cumplir el
 								// objetivo (lo mismo que el truco de siempre).
 								if (xis.ButtonState[8] == XInputState::Press && !pinfo->IsMP() && !pinfo->IsGameOver())
+									{
+									TRACE("[test] L3: nivel siguiente (%d s de juego)\n", (int)(prealm->m_time.GetGameTime() / 1000));
 									pinfo->SetGameState_NextRealm();
+									}
+								else if (Ps3TestAutoNextMs() > 0 && !pinfo->IsMP() && !pinfo->IsGameOver()
+									&& prealm->m_time.GetGameTime() >= Ps3TestAutoNextMs())
+									{
+									TRACE("[test] autonext: nivel siguiente\n");
+									pinfo->SetGameState_NextRealm();
+									}
 #endif
 								if (xis.ButtonState[g_InputSettings.m_sJoyStartButton] == XInputState::Press)
 								{
@@ -3780,6 +3821,10 @@ class CPlayRealm : public CPlay
 				// Check if specified file exists
 				if (prealm->DoesFileExist((char*)pinfo->RealmName()))
 					{
+#if defined(PS3_TEST)
+					TRACE("[test] nivel %d (campania %d, n %d): %s\n", (int)(++ms_sPs3TestRealmCount),
+						(int)pinfo->AddOn(), (int)pinfo->RealmNum(), (char*)pinfo->RealmName());
+#endif
 					// Load realm (false indicates NOT edit mode)
 					if (prealm->Load((char*)pinfo->RealmName(), false) == 0)
 						{
