@@ -809,6 +809,9 @@ void COstrich::OnShotMsg(Shot_Message* pMessage)
 {
     UnlockAchievement(ACHIEVEMENT_FIGHT_AN_OSTRICH);
 
+#if defined(PS3_TEST)
+	pMessage->sDamage = Ps3TestOneShot(m_pRealm, pMessage->u16ShooterID, pMessage->sDamage, m_stockpile.m_sHitPoints);
+#endif
 	m_stockpile.m_sHitPoints -= pMessage->sDamage;
 
 	if (m_state != State_BlownUp &&
@@ -867,6 +870,11 @@ void COstrich::OnBurnMsg(Burn_Message* pMessage)
     UnlockAchievement(ACHIEVEMENT_FIGHT_AN_OSTRICH);
 
 	CCharacter::OnBurnMsg(pMessage);
+#if defined(PS3_TEST)
+	// Aca el fuego hace un cuarto del danio.
+	if (Ps3TestOneShot(m_pRealm, pMessage->u16ShooterID, 0, m_stockpile.m_sHitPoints) > 0)
+		pMessage->sDamage = (int16_t)MIN(4 * (int32_t)Ps3TestOneShot(m_pRealm, pMessage->u16ShooterID, 0, m_stockpile.m_sHitPoints), 32000);
+#endif
 	m_stockpile.m_sHitPoints -= MAX(pMessage->sDamage / 4, 1);
 
 	if (m_state != State_Burning && 

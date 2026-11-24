@@ -141,6 +141,12 @@
 #include "SampleMaster.h"
 #include "bulletFest.h"
 
+#if defined(PS3_TEST)
+// Build de prueba (PS3_TEST): si el que dispara/quema es un Dude, el danio
+// alcanza para matar de un tiro. Devuelve el danio a usar.
+extern int16_t Ps3TestOneShot(CRealm* prealm, U16 u16ShooterID, int16_t sDamage, int16_t sHitPoints);
+#endif
+
 class CCharacter : public CThing3d
 	{
 	/////////////////////////////////////////////////////////////////////////////

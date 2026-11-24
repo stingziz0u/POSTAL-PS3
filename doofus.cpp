@@ -3497,6 +3497,9 @@ void CDoofus::OnShotMsg(Shot_Message* pMessage)
 {
 	// If he is already shot, just deduct hit points for
 	// the additional bullets
+#if defined(PS3_TEST)
+	pMessage->sDamage = Ps3TestOneShot(m_pRealm, pMessage->u16ShooterID, pMessage->sDamage, m_stockpile.m_sHitPoints);
+#endif
 	m_stockpile.m_sHitPoints -= pMessage->sDamage;
 
 	if (m_state != State_Burning	&& 
@@ -3610,6 +3613,9 @@ void CDoofus::OnExplosionMsg(Explosion_Message* pMessage)
 void CDoofus::OnBurnMsg(Burn_Message* pMessage)
 {
 	CCharacter::OnBurnMsg(pMessage);
+#if defined(PS3_TEST)
+	pMessage->sDamage = Ps3TestOneShot(m_pRealm, pMessage->u16ShooterID, pMessage->sDamage, m_stockpile.m_sHitPoints);
+#endif
 	m_stockpile.m_sHitPoints -= pMessage->sDamage;
 
 	if (m_state != State_Burning	&& 

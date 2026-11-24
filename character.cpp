@@ -788,6 +788,23 @@ void CCharacter::ProcessMessage(		// Returns nothing.
 // Handles a msg_Shot.
 // (virtual).
 ////////////////////////////////////////////////////////////////////////////////
+#if defined(PS3_TEST)
+extern int16_t Ps3TestOneShot(CRealm* prealm, U16 u16ShooterID, int16_t sDamage, int16_t sHitPoints)
+	{
+	CThing*	pthing	= NULL;
+	if (prealm != NULL && prealm->m_idbank.GetThingByID(&pthing, u16ShooterID) == 0
+		&& pthing != NULL && pthing->GetClassID() == CThing::CDudeID)
+		{
+		// Lo justo para dejarlo en 0 (sin pasarse del rango de int16_t si ya
+		// estaba herido en el piso).
+		int16_t	sKill	= (sHitPoints > 0) ? (int16_t)(sHitPoints + 1) : 1;
+		if (sKill > sDamage)
+			return sKill;
+		}
+	return sDamage;
+	}
+#endif
+
 void CCharacter::OnShotMsg(	// Returns nothing.
 	Shot_Message* pshotmsg)		// In:  Message to handle.
 	{

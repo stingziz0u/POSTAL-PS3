@@ -5,3 +5,5 @@ build/
 *.self
 *.pkg
 pkgfiles/USRDIR/VERSION.TXT
+obj-test/
+build-test/

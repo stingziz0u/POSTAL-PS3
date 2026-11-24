@@ -1460,6 +1460,9 @@ void CBand::OnBurnMsg(Burn_Message* pMessage)
     UnlockAchievement(ACHIEVEMENT_FIREBOMB_THE_BAND);
 
 	CCharacter::OnBurnMsg(pMessage);
+#if defined(PS3_TEST)
+	pMessage->sDamage = Ps3TestOneShot(m_pRealm, pMessage->u16ShooterID, pMessage->sDamage, m_stockpile.m_sHitPoints);
+#endif
 	m_stockpile.m_sHitPoints -= pMessage->sDamage;
 
 	if (m_state != State_Burning &&

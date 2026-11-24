@@ -1650,7 +1650,12 @@ CDude::CDude(CRealm* pRealm)
 
 	m_bDead				= false;
 
+#if defined(PS3_TEST)
+	// Build de prueba: el Dude no recibe danio (el mismo flag que el truco).
+	m_bInvincible		= true;
+#else
 	m_bInvincible		= false;
+#endif
 
 	// Base the dude number of the number of dude's in the realm.  Note that
 	// this number already includes this dude, so we subtract 1 from so the

@@ -2826,6 +2826,12 @@ class CPlayInput : public CPlay
 							{
 								XInputState xis;
 								GetXInputStateNoUpdate(&xis);
+#if defined(PS3_TEST)
+								// Build de prueba: L3 termina el nivel sin cumplir el
+								// objetivo (lo mismo que el truco de siempre).
+								if (xis.ButtonState[8] == XInputState::Press && !pinfo->IsMP() && !pinfo->IsGameOver())
+									pinfo->SetGameState_NextRealm();
+#endif
 								if (xis.ButtonState[g_InputSettings.m_sJoyStartButton] == XInputState::Press)
 								{
 									// Start the menu.  I have no idea why the check to make sure the game

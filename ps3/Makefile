@@ -42,6 +42,19 @@ OUT_PKG    := postal-ps3.pkg
 ROOT       := $(abspath $(CURDIR)/..)
 OBJDIR     := $(CURDIR)/obj
 
+# Build de prueba para recorrer el juego entero (make -C ps3 PS3_TEST=1):
+# el Dude no recibe danio, sus armas matan de un tiro y L3 pasa al nivel
+# siguiente sin cumplir el objetivo. Mismo APPID (se instala encima del
+# normal, sin tocar los datos); objetos aparte para no mezclar builds.
+PS3_TEST ?= 0
+ifeq ($(PS3_TEST),1)
+TARGET     := postal-ps3-test
+OUT_PKG    := postal-ps3-test.pkg
+OBJDIR     := $(CURDIR)/obj-test
+BUILDDIR   := $(CURDIR)/build-test
+TITLE      := POSTAL (TEST)
+endif
+
 CC  := ppu-gcc
 CXX := ppu-g++
 LD  := ppu-g++
@@ -198,6 +211,9 @@ INCLUDES := \
 DEFINES := -DPLATFORM_UNIX -DPLATFORM_PS3 -DLOCALE=US -DTARGET=POSTAL_2015 \
 	-DALLOW_TWINSTICK -DNDEBUG -D_NDEBUG \
 	-DPS3_APPID=\"$(APPID)\" -DPS3_PATCHLEVEL=$(PATCHLEVEL)
+ifeq ($(PS3_TEST),1)
+DEFINES += -DPS3_TEST
+endif
 
 # Build de desarrollo por defecto (ver mas abajo, FTRACE_OBJS).
 PS3_DEBUG ?= 1
@@ -335,7 +351,7 @@ check-toolchain:
 	   else printf "  FALTA lib%s.a\n" "$$l"; fi; done
 
 clean:
-	rm -rf $(OBJDIR) build
+	rm -rf $(OBJDIR) $(BUILDDIR)
 	rm -f $(TARGET).elf $(TARGET).self $(TARGET).fake.self $(TARGET).pkg $(TARGET).gnpdrm.pkg
 	rm -f $(PKGFILES)/USRDIR/VERSION.TXT
 
