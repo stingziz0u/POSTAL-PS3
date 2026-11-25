@@ -283,10 +283,116 @@ needRows(const uint8_t* want, uint32_t ea, uint32_t id)
 		waitTag(TAG_LIGHT);
 }
 
+/* Con mascara (patch 21): antes era una pasada por tabla (hasta 32) sobre
+ * toda la tira, ~1 ms por trabajo con mucho fuego. Ahora cada par (tabla,
+ * color de origen) que aparece recibe una fila de light[] (hasta A_NSLOT por
+ * vuelta), todas se piden de una y se aplican en una pasada; si no entran,
+ * otra vuelta con los pixeles que quedaron. Cada pixel usa una sola tabla,
+ * asi que el orden no cambia el resultado. code[] y slot[][] van en pts[]
+ * (solo lo usa el 3D dentro de su trabajo). */
+#define A_NSLOT	253
+#define A_PEND	0xFD
+#define A_NONE	0xFF
+
+static void
+maskedStrip(int rows, int cols, int y0, int x0, const uint8_t* map,
+	const uint32_t* tabs, int ntab)
+{
+	uint8_t* code = (uint8_t*)pts;					/* [AROWS * ACOLS] */
+	uint8_t (*slot)[256] = (uint8_t (*)[256])((uint8_t*)pts + 8192);	/* [32][256] */
+	int i, j, s, ns, pend, any = 0;
+
+#define SROW(j)	(clip + (j) * CP + ((job.sopEa + (uint32_t)((job.sy + y0 + (j)) * (int32_t)job.numPts + job.sx + x0)) & 15))
+#define DROW(j)	(tile + (j) * TP + ((job.dstEa + (uint32_t)((job.by + y0 + (j)) * (int32_t)job.dstPitch + job.bx + x0)) & 15))
+#define MROW(j)	(clip + (AROWS + (j)) * CP + ((job.texEa + (uint32_t)((y0 + (j)) * (int32_t)job.numTex + x0)) & 15))
+
+	/* lo opaco se copia; lo que mezcla queda pendiente */
+	for (j = 0; j < rows; j++)
+	{
+		const uint8_t* ps = SROW(j);
+		const uint8_t* pm = MROW(j);
+		uint8_t* pd = DROW(j);
+		uint8_t* pc = code + j * ACOLS;
+		for (i = 0; i < cols; i++)
+		{
+			uint8_t t = map[pm[i]];
+			if (t == A_COPY)
+			{
+				pd[i] = ps[i];
+				pc[i] = A_SKIP;
+			}
+			else if (t < ntab)
+			{
+				pc[i] = A_PEND;
+				any = 1;
+			}
+			else
+				pc[i] = A_SKIP;
+		}
+	}
+	if (!any)
+		goto out;
+
+	do
+	{
+		memset(slot, A_NONE, 32 * 256);
+		ns = 0;
+		pend = 0;
+		for (j = 0; j < rows; j++)
+		{
+			const uint8_t* ps = SROW(j);
+			const uint8_t* pm = MROW(j);
+			uint8_t* pc = code + j * ACOLS;
+			for (i = 0; i < cols; i++)
+			{
+				uint8_t t, c;
+				if (pc[i] != A_PEND)
+					continue;
+				t = map[pm[i]];
+				c = ps[i];
+				s = slot[t][c];
+				if (s == A_NONE)
+				{
+					if (ns >= A_NSLOT)
+					{
+						pend = 1;
+						continue;
+					}
+					s = ns++;
+					slot[t][c] = (uint8_t)s;
+					lightTag[s] = 0;	/* la fila ya no es la de la cache */
+					mfc_get(light[s], tabs[t * 2] + (uint32_t)c * 256, 256, TAG_LIGHT, 0, 0);
+				}
+				pc[i] = (uint8_t)s;
+			}
+		}
+		waitTag(TAG_LIGHT);
+		for (j = 0; j < rows; j++)
+		{
+			uint8_t* pd = DROW(j);
+			uint8_t* pc = code + j * ACOLS;
+			for (i = 0; i < cols; i++)
+			{
+				s = pc[i];
+				if (s < A_NSLOT)
+				{
+					pd[i] = light[s][pd[i]];
+					pc[i] = A_SKIP;
+				}
+			}
+		}
+	} while (pend);
+out:
+	;
+#undef SROW
+#undef DROW
+#undef MROW
+}
+
 static void
 alphaJob(void)
 {
-	int x0, y0, j, i, k;
+	int x0, y0, j, i;
 	int opaque = (job.flags & SPU3D_F_OPAQUE) != 0;
 	int masked = (job.flags & SPU3D_F_MASKED) != 0;
 	const uint8_t* map = extra;
@@ -332,48 +438,7 @@ alphaJob(void)
 #define MROW(j)	(clip + (AROWS + (j)) * CP + ((job.texEa + (uint32_t)((y0 + (j)) * (int32_t)job.numTex + x0)) & 15))
 
 			if (masked)
-			{
-				/* lo opaco y lo transparente, y que tablas hay */
-				uint32_t used = 0;
-				for (j = 0; j < rows; j++)
-				{
-					const uint8_t* ps = SROW(j);
-					const uint8_t* pm = MROW(j);
-					uint8_t* pd = DROW(j);
-					for (i = 0; i < cols; i++)
-					{
-						uint8_t t = map[pm[i]];
-						if (t == A_COPY)
-							pd[i] = ps[i];
-						else if (t < 32)
-							used |= 1u << t;
-					}
-				}
-				for (k = 0; k < ntab; k++)
-				{
-					if (!(used & (1u << k)))
-						continue;
-					memset(want, 0, sizeof(want));
-					for (j = 0; j < rows; j++)
-					{
-						const uint8_t* ps = SROW(j);
-						const uint8_t* pm = MROW(j);
-						for (i = 0; i < cols; i++)
-							if (map[pm[i]] == k)
-								want[ps[i]] = 1;
-					}
-					needRows(want, tabs[k * 2], tabs[k * 2 + 1]);
-					for (j = 0; j < rows; j++)
-					{
-						const uint8_t* ps = SROW(j);
-						const uint8_t* pm = MROW(j);
-						uint8_t* pd = DROW(j);
-						for (i = 0; i < cols; i++)
-							if (map[pm[i]] == k)
-								pd[i] = light[ps[i]][pd[i]];
-					}
-				}
-			}
+				maskedStrip(rows, cols, y0, x0, map, tabs, ntab);
 			else if (opaque)
 			{
 				for (j = 0; j < rows; j++)

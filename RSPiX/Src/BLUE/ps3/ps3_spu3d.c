@@ -417,15 +417,30 @@ PS3_Spu3D_SubmitEx(const Spu3dJob* pJob, int x, int y, int w, int h, const void*
 
 	if (pJob->flags & SPU3D_F_ALPHA)
 	{
-		/* alfa (patch 18): no es de ningun arbol. El SPU con el que choca, o
-		 * el ultimo (asi su tabla de 64 KB no pisa las filas de luz del 3D) */
+		/* alfa (patch 18): no es de ningun arbol. El SPU con el que choca o,
+		 * si no choca con nadie, el mas libre (patch 21: antes siempre el
+		 * ultimo, y con mucho fuego ese SPU tenia toda la cola y la escena lo
+		 * esperaba). Empate: el ultimo, el que menos 3D tiene. */
 		for (j = 0; j < s_n; j++)
 			if ((int32_t)(need[j] - done[j]) > 0)
 			{
 				pick = j;
 				break;
 			}
-		k = pick >= 0 ? pick : s_n - 1;
+		if (pick < 0)
+		{
+			uint32_t best = 0xFFFFFFFFu;
+			for (j = s_n - 1; j >= 0; j--)
+			{
+				uint32_t pend = s_ctx[j]->head - done[j];
+				if (pend < best)
+				{
+					best = pend;
+					pick = j;
+				}
+			}
+		}
+		k = pick;
 	}
 	else
 	{
