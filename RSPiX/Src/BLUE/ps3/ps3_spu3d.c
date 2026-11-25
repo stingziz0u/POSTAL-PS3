@@ -27,20 +27,21 @@
 #include "ps3_prof.h"
 
 #define SPU3D_NSPU	4
-#define CELL		32
-#define LIGHTS		16	/* las de luz y, desde el patch 18, las de alfa (una por nivel) */
+#define CELL		16	/* patch 19: celdas de 16 (antes 32), las lineas van alineadas a 16 */
+#define LIGHTS		32	/* las de luz y, desde el patch 18, las de alfa (una por nivel) */
 
 extern const uint8_t spu3d_elf[];
 
 typedef struct Ctx
 {
 	Spu3dJob	ring[SPU3D_RING];
+	uint8_t		extra[SPU3D_RING][512];	/* el mapa del alfa con mascara (patch 19) */
 	Spu3dCtl	ctl;
 	Spu3dStat	stat;
 	uint32_t	head;
 	sys_spu_group_t	group;
 	sys_spu_thread_t	thread;
-	uint32_t	lastDone, lastBusy;
+	uint32_t	lastDone, lastBusy, last3d, lastB3d, lastA, lastBA;
 } __attribute__((aligned(128))) Ctx;
 
 typedef struct Light
@@ -347,14 +348,18 @@ Zone(int x, int y, int w, int h, void (*fn)(int, int, int, int, void*), void* ar
 {
 	if (w <= 0 || h <= 0)
 		return;
-	fn(x - 16, y, x + w + 16, y + h, arg);
-	if (s_pitch & 15)
+	if ((s_pitch & 15) == 0 && (s_dstEa & 15) == 0)
 	{
-		if (x + w + 16 > s_w)
-			fn(0, y + 1, 16, y + h + 1, arg);
-		if (x - 16 < 0)
-			fn(s_w - 16, y - 1, s_w, y + h - 1, arg);
+		/* pantalla alineada y pitch multiplo de 16: cada linea empieza
+		 * alineada, lo que se escribe de mas es justo hasta el multiplo de 16 */
+		fn(x & ~15, y, (x + w + 15) & ~15, y + h, arg);
+		return;
 	}
+	fn(x - 16, y, x + w + 16, y + h, arg);
+	if (x + w + 16 > s_w)
+		fn(0, y + 1, 16, y + h + 1, arg);
+	if (x - 16 < 0)
+		fn(s_w - 16, y - 1, s_w, y + h - 1, arg);
 }
 
 static void
@@ -388,6 +393,12 @@ PS3_Spu3D_WaitRect(int x, int y, int w, int h)
 
 void
 PS3_Spu3D_Submit(const Spu3dJob* pJob, int x, int y, int w, int h)
+{
+	PS3_Spu3D_SubmitEx(pJob, x, y, w, h, NULL, 0);
+}
+
+void
+PS3_Spu3D_SubmitEx(const Spu3dJob* pJob, int x, int y, int w, int h, const void* pExtra, int iExtra)
 {
 	uint32_t need[SPU3D_NSPU], done[SPU3D_NSPU];
 	int k, j, pick = -1;
@@ -456,6 +467,12 @@ PS3_Spu3D_Submit(const Spu3dJob* pJob, int x, int y, int w, int h)
 		return;
 
 	c->ring[c->head % SPU3D_RING] = *pJob;
+	if (pExtra != NULL && iExtra > 0)
+	{
+		uint8_t* pSlot = c->extra[c->head % SPU3D_RING];
+		memcpy(pSlot, pExtra, iExtra > 512 ? 512 : iExtra);
+		c->ring[c->head % SPU3D_RING].meshEa = (uint32_t)(uintptr_t)pSlot;
+	}
 	__asm__ volatile("lwsync" ::: "memory");
 	c->head++;
 	c->ctl.head = c->head;
@@ -540,6 +557,26 @@ PS3_Spu3D_FlushLights(void)
 		memset(s_light[i].rows, 0, sizeof(s_light[i].rows));
 		s_light[i].key = NULL;
 		s_light[i].depth = -1;
+	}
+}
+
+void
+PS3_Spu3D_TakeStats2(uint32_t* pN3d, uint64_t* pB3d, uint32_t* pNA, uint64_t* pBA)
+{
+	int k;
+	*pN3d = 0;
+	*pB3d = 0;
+	*pNA = 0;
+	*pBA = 0;
+	for (k = 0; k < s_n; k++)
+	{
+		volatile Spu3dStat* st = (volatile Spu3dStat*)&s_ctx[k]->stat;
+		Ctx* c = s_ctx[k];
+		uint32_t v;
+		v = st->n3d;		*pN3d += v - c->last3d;	c->last3d = v;
+		v = st->busy3d;	*pB3d += v - c->lastB3d;	c->lastB3d = v;
+		v = st->nAlpha;	*pNA += v - c->lastA;	c->lastA = v;
+		v = st->busyAlpha;	*pBA += v - c->lastBA;	c->lastBA = v;
 	}
 }
 

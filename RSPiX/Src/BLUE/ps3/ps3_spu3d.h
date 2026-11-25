@@ -37,9 +37,14 @@ void PS3_Spu3D_FlushLights(void);	/* barrio nuevo */
 /* Encola un trabajo. (x, y, w, h): la zona de pantalla que escribe (puede
  * ser vacia). SPU3D_F_CLEARZ = arbol nuevo; sin el, va al SPU del arbol. */
 void PS3_Spu3D_Submit(const Spu3dJob* pJob, int x, int y, int w, int h);
+/* Con datos de mas (hasta 512 bytes, quedan en el anillo; su direccion va en
+ * meshEa): el mapa del alfa con mascara (patch 19). */
+void PS3_Spu3D_SubmitEx(const Spu3dJob* pJob, int x, int y, int w, int h, const void* pExtra, int iExtra);
 
 /* Para el [perf]: desde la llamada anterior. */
 void PS3_Spu3D_TakeStats(uint32_t* pJobs, uint64_t* pBusyTicks, int* piSpus, uint32_t* pSkipped);
+/* Trabajos de 3D y de alfa y sus ticks de SPU, desde la llamada anterior. */
+void PS3_Spu3D_TakeStats2(uint32_t* pN3d, uint64_t* pB3d, uint32_t* pNA, uint64_t* pBA);
 
 #ifdef __cplusplus
 }

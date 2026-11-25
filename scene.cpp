@@ -762,6 +762,95 @@ static void Ps3SpuAlphaBlitT(int16_t sLevel, RMultiAlpha* pma, RImage* pimSrc, R
 	PS3_Spu3D_Submit(&job, sDstX, sDstY, sDstW, sDstH);
 	}
 
+// rspGeneralAlphaBlit([sLevel,] pma, pimMask, pimSrc, pimDst, x, y, *prcClip)
+// como un trabajo de SPU (patch 19); sLevel < 0: sin atenuar. El mapa dice,
+// para cada valor de la mascara, que tabla usar (o saltear, o copiar).
+static void Ps3SpuGeneralAlphaBlit(int16_t sLevel, RMultiAlpha* pma, RImage* pimMask,
+	RImage* pimSrc, RImage* pimDst, int16_t sDstX, int16_t sDstY, RRect* prcClip)
+	{
+	int16_t sSrcX = 0, sSrcY = 0, sDstW = pimSrc->m_sWidth, sDstH = pimSrc->m_sHeight;
+	int16_t sOrgX = sDstX, sOrgY = sDstY;
+	if (rspSimpleClip(sSrcX, sSrcY, sDstX, sDstY, sDstW, sDstH,
+		prcClip->sX, prcClip->sY, prcClip->sW, prcClip->sH) == -1)
+		return;
+
+	// Lo que va abajo de la franja 1 espera a la franja 2.
+	if (sDstY + sDstH + 1 > ms_sPs3BandY)
+		Ps3WaitBandB();
+
+	struct
+		{
+		uint8_t	au8Map[256];
+		uint32_t	au32Tab[64];	// ea, id
+		} ex;
+	uint8_t** appTab[32];
+	int iTabs = 0;
+	bool bOk = (pimSrc->m_type == RImage::BMP8 && pimSrc->m_pData != NULL
+		&& pimMask->m_type == RImage::BMP8 && pimMask->m_pData != NULL);
+
+	uint8_t ucTransparent = (uint8_t)((*(pma->m_pLevelOpacity) + 1) >> 1);
+	const uint8_t* pucDim = sLevel >= 0 ? &RMultiAlpha::ms_aucLiveDimming[sLevel * 256] : NULL;
+	for (int16_t m = 0; m < 256 && bOk; m++)
+		{
+		uint8_t ucMask = pucDim ? pucDim[m] : (uint8_t)m;
+		if (ucMask < ucTransparent)
+			{
+			ex.au8Map[m] = 0xFE;
+			continue;
+			}
+		uint8_t** ppTab = pma->m_pGeneralAlpha[ucMask];
+		if (ppTab == NULL)
+			{
+			ex.au8Map[m] = 0xFF;
+			continue;
+			}
+		int k;
+		for (k = 0; k < iTabs; k++)
+			if (appTab[k] == ppTab)
+				break;
+		if (k == iTabs)
+			{
+			if (iTabs == 32
+				|| PS3_Spu3D_Light(ppTab, 256, &ex.au32Tab[k * 2], &ex.au32Tab[k * 2 + 1]) != 0)
+				{
+				bOk = false;
+				break;
+				}
+			appTab[iTabs++] = ppTab;
+			}
+		ex.au8Map[m] = (uint8_t)k;
+		}
+
+	if (!bOk)
+		{
+		PS3_Spu3D_WaitRect(sDstX, sDstY, sDstW, sDstH);
+		if (sLevel >= 0)
+			rspGeneralAlphaBlit(sLevel, pma, pimMask, pimSrc, pimDst, sOrgX, sOrgY, *prcClip);
+		else
+			rspGeneralAlphaBlit(pma, pimMask, pimSrc, pimDst, sOrgX, sOrgY, *prcClip);
+		return;
+		}
+
+	Spu3dJob job;
+	memset(&job, 0, sizeof(job));
+	job.flags		= SPU3D_F_ALPHA | SPU3D_F_MASKED;
+	job.sopEa		= PS3_EA(pimSrc->m_pData);
+	job.numPts		= (uint32_t)pimSrc->m_lPitch;
+	// Como rspGeneralAlphaBlit: el comienzo de la mascara usa el pitch del origen.
+	job.texEa		= PS3_EA(pimMask->m_pData + sSrcX + sSrcY * pimSrc->m_lPitch);
+	job.numTex		= (uint32_t)pimMask->m_lPitch;
+	job.numTris		= (uint32_t)iTabs;
+	job.dstEa		= PS3_EA(pimDst->m_pData);
+	job.dstPitch	= (uint32_t)pimDst->m_lPitch;
+	job.sx			= sSrcX;
+	job.sy			= sSrcY;
+	job.bx			= sDstX;
+	job.by			= sDstY;
+	job.bw			= sDstW;
+	job.bh			= sDstH;
+	PS3_Spu3D_SubmitEx(&job, sDstX, sDstY, sDstW, sDstH, &ex, sizeof(ex));
+	}
+
 static void Ps3SplitEnd(CScene* pscene)
 	{
 	__asm__ volatile("lwsync" ::: "memory");
@@ -1711,6 +1800,27 @@ void CScene::Render2D(		// Returns nothing.
 #endif
 	if (ps2Cur->m_pimAlpha != NULL && g_GameSettings.m_sAlphaBlend != FALSE)
 		{
+#ifdef PLATFORM_PS3
+		// Fuego y explosiones (alfa con mascara) a los SPU (patch 19): entero,
+		// lo encola la franja 1.
+		if (ms_iPs3SpuAlpha)
+			{
+			if (sPs3Band != 2)
+				{
+				Ps3SpuGeneralAlphaBlit(
+					ps2Cur->m_sAlphaLevel < 255 ? ps2Cur->m_sAlphaLevel : -1,
+					phood->m_pmaTransparency,
+					ps2Cur->m_pimAlpha,
+					ps2Cur->m_pImage,
+					pimDst,
+					ps2Cur->m_sX2 + sDstX,
+					ps2Cur->m_sY2 + sDstY,
+					prcPs3Full);
+				PS3_ProfAdd(PS3_PROF_ALPHA, u64Ps3Prof);
+				}
+			}
+		else
+#endif
 		// If the alpha level is not opaque . . .
 		if (ps2Cur->m_sAlphaLevel < 255)
 			{
@@ -1738,7 +1848,7 @@ void CScene::Render2D(		// Returns nothing.
 				*prcDstClip);					// Dst clip.
 			}
 #ifdef PLATFORM_PS3
-		if (sPs3Band != 2) PS3_ProfAdd(PS3_PROF_ALPHA, u64Ps3Prof);
+		if (sPs3Band != 2 && !ms_iPs3SpuAlpha) PS3_ProfAdd(PS3_PROF_ALPHA, u64Ps3Prof);
 #endif
 		}
 	else

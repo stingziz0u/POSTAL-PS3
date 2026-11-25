@@ -82,6 +82,15 @@ void PS3_ProfFrame(void)
 					"la escena esperandolos %u.%u ms%s",
 					iSpus, (unsigned)(u32Jobs / ms_u32Frames), uBusy / 10, uBusy % 10,
 					uWait / 10, uWait % 10, u32Skipped ? " (hay triangulos salteados)" : "");
+				{
+					uint32_t u32N3, u32NA;
+					uint64_t u64B3, u64BA;
+					double dTicksPerUs = dTicksPerMs / 1000.0;
+					PS3_Spu3D_TakeStats2(&u32N3, &u64B3, &u32NA, &u64BA);
+					ps3_logf("[perf] SPU por trabajo: 3D %u us (%u por frame), alfa %u us (%u por frame)",
+						u32N3 ? (unsigned)(u64B3 / dTicksPerUs / u32N3 + 0.5) : 0, (unsigned)(u32N3 / ms_u32Frames),
+						u32NA ? (unsigned)(u64BA / dTicksPerUs / u32NA + 0.5) : 0, (unsigned)(u32NA / ms_u32Frames));
+				}
 			}
 		}
 	}
@@ -91,6 +100,11 @@ void PS3_ProfFrame(void)
 		uint64_t u64Busy;
 		int iSpus;
 		PS3_Spu3D_TakeStats(&u32Jobs, &u64Busy, &iSpus, &u32Skipped);
+		{
+			uint32_t u32N3, u32NA;
+			uint64_t u64B3, u64BA;
+			PS3_Spu3D_TakeStats2(&u32N3, &u64B3, &u32NA, &u64BA);
+		}
 	}
 
 	ms_u64Start = u64Now;

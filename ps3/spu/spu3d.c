@@ -37,7 +37,7 @@
 
 static Spu3dJob job __attribute__((aligned(128)));
 static uint32_t ctlBuf[32] __attribute__((aligned(128)));
-static uint32_t statBuf[4] __attribute__((aligned(16)));
+static uint32_t statBuf[8] __attribute__((aligned(16)));
 
 static int16_t zbuf[SPU3D_MAX_Z * ZP] __attribute__((aligned(128)));
 static uint8_t clip[SPU3D_MAX_Z * CP] __attribute__((aligned(128)));
@@ -51,7 +51,10 @@ static uint8_t texBuf[TRI_CHUNK + 32] __attribute__((aligned(128)));
 
 static uint64_t ringEa, ctlEa, statEa;
 static uint32_t skipped;
-static uint32_t alphaTag;	/* tabla de alfa que esta en light[] (0 = las filas de luz) */
+/* light[256][256] es una cache de filas: la fila c es la fila c de la tabla
+ * lightTag[c] (una de luz para el 3D o una de alfa, los ids no se repiten). */
+static uint8_t extra[512] __attribute__((aligned(128)));	/* alfa con mascara: mapa + tablas */
+static uint32_t n3d, nAlpha, busy3d, busyAlpha;
 
 static void
 waitTag(uint32_t tag)
@@ -73,7 +76,7 @@ getAligned(uint8_t* ls, uint32_t ea, uint32_t size, uint32_t tag)
 static void
 putStat(void)
 {
-	mfc_put(statBuf, statEa, 16, TAG_STAT, 0, 0);
+	mfc_put(statBuf, statEa, 32, TAG_STAT, 0, 0);
 	waitTag(TAG_STAT);
 }
 
@@ -172,12 +175,6 @@ raster(void)
 		if (fog)
 		{
 			int need = 0;
-			if (alphaTag != 0)
-			{
-				/* light[] tenia una tabla de alfa: las filas de luz no valen */
-				memset(lightTag, 0, sizeof(lightTag));
-				alphaTag = 0;
-			}
 			for (i = 0; i < c; i++)
 			{
 				uint32_t col = i < ct ? tex[i] : 0;
@@ -260,31 +257,55 @@ blitClip(void)
 	}
 }
 
-/* rspAlphaBlitT: por tiras de hasta 112 x 144 (el origen en clip[], la
- * pantalla en tile[]); la tabla del nivel entera en light[]. */
+/* El alfa (patch 18/19): rspAlphaBlitT (sombras, humo) y rspGeneralAlphaBlit
+ * (fuego, explosiones: mascara por pixel). Por tiras de hasta 112 x 72: el
+ * origen en clip[] (filas 0..71), la mascara en clip[] (72..143) y la
+ * pantalla en tile[]. Las filas de tabla que hacen falta (una por color de
+ * origen) se traen a la cache light[]; con mascara, una pasada por tabla. */
 #define ACOLS	112
+#define AROWS	72
+#define A_SKIP	0xFE
+#define A_COPY	0xFF
+
+/* Trae las filas (tabla id/ea) de los colores marcados en want[]. */
+static void
+needRows(const uint8_t* want, uint32_t ea, uint32_t id)
+{
+	int c, any = 0;
+	for (c = 0; c < 256; c++)
+		if (want[c] && lightTag[c] != id)
+		{
+			lightTag[c] = id;
+			mfc_get(light[c], ea + c * 256, 256, TAG_LIGHT, 0, 0);
+			any = 1;
+		}
+	if (any)
+		waitTag(TAG_LIGHT);
+}
 
 static void
 alphaJob(void)
 {
-	int x0, y0, j, i;
+	int x0, y0, j, i, k;
 	int opaque = (job.flags & SPU3D_F_OPAQUE) != 0;
+	int masked = (job.flags & SPU3D_F_MASKED) != 0;
+	const uint8_t* map = extra;
+	const uint32_t* tabs = (const uint32_t*)(extra + 256);	/* ea, id por tabla */
+	int ntab = 0;
+	uint8_t want[256];
 
 	if (job.bw <= 0 || job.bh <= 0)
 		return;
-	if (!opaque && alphaTag != job.lightId)
+	if (masked)
 	{
-		uint32_t k;
-		for (k = 0; k < 4; k++)
-			mfc_get(light[k * 64], job.lightEa + k * 16384, 16384, TAG_LIGHT, 0, 0);
-		waitTag(TAG_LIGHT);
-		alphaTag = job.lightId;
-		memset(lightTag, 0, sizeof(lightTag));
+		mfc_get(extra, job.meshEa, 512, TAG_IN, 0, 0);
+		waitTag(TAG_IN);
+		ntab = job.numTris > 32 ? 32 : (int)job.numTris;
 	}
 
-	for (y0 = 0; y0 < job.bh; y0 += SPU3D_MAX_Z)
+	for (y0 = 0; y0 < job.bh; y0 += AROWS)
 	{
-		int rows = job.bh - y0 > SPU3D_MAX_Z ? SPU3D_MAX_Z : job.bh - y0;
+		int rows = job.bh - y0 > AROWS ? AROWS : job.bh - y0;
 		for (x0 = 0; x0 < job.bw; x0 += ACOLS)
 		{
 			int cols = job.bw - x0 > ACOLS ? ACOLS : job.bw - x0;
@@ -296,25 +317,91 @@ alphaJob(void)
 				uint32_t da = dea & ~15u, de = (dea + cols + 15) & ~15u;
 				mfc_get(clip + j * CP, sa, se - sa, TAG_IN, 0, 0);
 				mfc_get(tile + j * TP, da, de - da, TAG_DST, 0, 0);
+				if (masked)
+				{
+					uint32_t mea = job.texEa + (uint32_t)((y0 + j) * (int32_t)job.numTex + x0);
+					uint32_t ma = mea & ~15u, me = (mea + cols + 15) & ~15u;
+					mfc_get(clip + (AROWS + j) * CP, ma, me - ma, TAG_IN, 0, 0);
+				}
 			}
 			waitTag(TAG_IN);
 			waitTag(TAG_DST);
-			for (j = 0; j < rows; j++)
+
+#define SROW(j)	(clip + (j) * CP + ((job.sopEa + (uint32_t)((job.sy + y0 + (j)) * (int32_t)job.numPts + job.sx + x0)) & 15))
+#define DROW(j)	(tile + (j) * TP + ((job.dstEa + (uint32_t)((job.by + y0 + (j)) * (int32_t)job.dstPitch + job.bx + x0)) & 15))
+#define MROW(j)	(clip + (AROWS + (j)) * CP + ((job.texEa + (uint32_t)((y0 + (j)) * (int32_t)job.numTex + x0)) & 15))
+
+			if (masked)
 			{
-				uint32_t sea = job.sopEa + (uint32_t)((job.sy + y0 + j) * (int32_t)job.numPts + job.sx + x0);
-				uint32_t dea = job.dstEa + (uint32_t)((job.by + y0 + j) * (int32_t)job.dstPitch + job.bx + x0);
-				const uint8_t* ps = clip + j * CP + (sea & 15);
-				uint8_t* pd = tile + j * TP + (dea & 15);
-				if (opaque)
+				/* lo opaco y lo transparente, y que tablas hay */
+				uint32_t used = 0;
+				for (j = 0; j < rows; j++)
 				{
+					const uint8_t* ps = SROW(j);
+					const uint8_t* pm = MROW(j);
+					uint8_t* pd = DROW(j);
+					for (i = 0; i < cols; i++)
+					{
+						uint8_t t = map[pm[i]];
+						if (t == A_COPY)
+							pd[i] = ps[i];
+						else if (t < 32)
+							used |= 1u << t;
+					}
+				}
+				for (k = 0; k < ntab; k++)
+				{
+					if (!(used & (1u << k)))
+						continue;
+					memset(want, 0, sizeof(want));
+					for (j = 0; j < rows; j++)
+					{
+						const uint8_t* ps = SROW(j);
+						const uint8_t* pm = MROW(j);
+						for (i = 0; i < cols; i++)
+							if (map[pm[i]] == k)
+								want[ps[i]] = 1;
+					}
+					needRows(want, tabs[k * 2], tabs[k * 2 + 1]);
+					for (j = 0; j < rows; j++)
+					{
+						const uint8_t* ps = SROW(j);
+						const uint8_t* pm = MROW(j);
+						uint8_t* pd = DROW(j);
+						for (i = 0; i < cols; i++)
+							if (map[pm[i]] == k)
+								pd[i] = light[ps[i]][pd[i]];
+					}
+				}
+			}
+			else if (opaque)
+			{
+				for (j = 0; j < rows; j++)
+				{
+					const uint8_t* ps = SROW(j);
+					uint8_t* pd = DROW(j);
 					for (i = 0; i < cols; i++)
 					{
 						uint8_t c = ps[i];
 						pd[i] = c ? c : pd[i];
 					}
 				}
-				else
+			}
+			else
+			{
+				memset(want, 0, sizeof(want));
+				for (j = 0; j < rows; j++)
 				{
+					const uint8_t* ps = SROW(j);
+					for (i = 0; i < cols; i++)
+						want[ps[i]] = 1;
+				}
+				want[0] = 0;
+				needRows(want, job.lightEa, job.lightId);
+				for (j = 0; j < rows; j++)
+				{
+					const uint8_t* ps = SROW(j);
+					uint8_t* pd = DROW(j);
 					for (i = 0; i < cols; i++)
 					{
 						uint8_t c = ps[i];
@@ -324,6 +411,10 @@ alphaJob(void)
 					}
 				}
 			}
+#undef SROW
+#undef DROW
+#undef MROW
+
 			for (j = 0; j < rows; j++)
 			{
 				uint32_t dea = job.dstEa + (uint32_t)((job.by + y0 + j) * (int32_t)job.dstPitch + job.bx + x0);
@@ -433,10 +524,7 @@ main(uint64_t arg1, uint64_t arg2, uint64_t arg3, uint64_t arg4)
 	memset(lightTag, 0, sizeof(lightTag));
 	spu_writech(SPU_WrDec, 0xFFFFFFFFu);
 
-	statBuf[0] = 0;
-	statBuf[1] = 0;
-	statBuf[2] = 0;
-	statBuf[3] = 0;
+	memset(statBuf, 0, sizeof(statBuf));
 	putStat();
 
 	for (;;)
@@ -475,16 +563,31 @@ main(uint64_t arg1, uint64_t arg2, uint64_t arg3, uint64_t arg4)
 		}
 
 		{
-			uint32_t t0 = spu_readch(SPU_RdDec);
+			uint32_t t0 = spu_readch(SPU_RdDec), dt;
 			mfc_get(&job, ringEa + (done % SPU3D_RING) * sizeof(Spu3dJob), sizeof(Spu3dJob), TAG_JOB, 0, 0);
 			waitTag(TAG_JOB);
 			process();
-			busy += t0 - spu_readch(SPU_RdDec);
+			dt = t0 - spu_readch(SPU_RdDec);
+			busy += dt;
+			if (job.flags & SPU3D_F_ALPHA)
+			{
+				nAlpha++;
+				busyAlpha += dt;
+			}
+			else
+			{
+				n3d++;
+				busy3d += dt;
+			}
 		}
 		done++;
 		statBuf[0] = done;
 		statBuf[2] = busy;
 		statBuf[3] = skipped;
+		statBuf[4] = n3d;
+		statBuf[5] = busy3d;
+		statBuf[6] = nAlpha;
+		statBuf[7] = busyAlpha;
 		putStat();
 	}
 	/* que la PPU sepa que salio, y salir como hilo de SPU (con return solo,
