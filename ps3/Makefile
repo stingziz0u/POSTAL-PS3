@@ -43,7 +43,8 @@ ROOT       := $(abspath $(CURDIR)/..)
 OBJDIR     := $(CURDIR)/obj
 
 # Build de prueba para recorrer el juego entero (make -C ps3 PS3_TEST=1):
-# el Dude no recibe danio, sus armas matan de un tiro y L3 pasa al nivel
+# el Dude no recibe danio, tiene todas las armas con municion infinita,
+# sus armas matan de un tiro y L3 pasa al nivel
 # siguiente sin cumplir el objetivo. Mismo APPID (se instala encima del
 # normal, sin tocar los datos); objetos aparte para no mezclar builds.
 PS3_TEST ?= 0

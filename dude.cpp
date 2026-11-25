@@ -1872,6 +1872,32 @@ void CDude::Resume(void)
 ////////////////////////////////////////////////////////////////////////////////
 void CDude::Update(void)
 	{
+#if defined(PS3_TEST)
+	// Build de prueba: todas las armas y municion infinita (se rellena cada
+	// frame al maximo con mochila, antes de procesar la entrada).
+		{
+		CStockPile*	ps	= &m_stockpile;
+		const CStockPile*	pm	= &CStockPile::ms_stockpileBackPackMax;
+		ps->m_sNumGrenades		= pm->m_sNumGrenades;
+		ps->m_sNumFireBombs		= pm->m_sNumFireBombs;
+		ps->m_sNumMissiles		= pm->m_sNumMissiles;
+		ps->m_sNumNapalms			= pm->m_sNumNapalms;
+		ps->m_sNumBullets			= pm->m_sNumBullets;
+		ps->m_sNumShells			= pm->m_sNumShells;
+		ps->m_sNumFuel				= pm->m_sNumFuel;
+		ps->m_sNumMines			= pm->m_sNumMines;
+		ps->m_sNumHeatseekers	= pm->m_sNumHeatseekers;
+		ps->m_sMachineGun			= 1;
+		ps->m_sMissileLauncher	= 1;
+		ps->m_sShotGun				= 1;
+		ps->m_sSprayCannon		= 1;
+		ps->m_sFlameThrower		= 1;
+		ps->m_sNapalmLauncher	= 1;
+		ps->m_sDeathWadLauncher	= 1;
+		ps->m_sDoubleBarrel		= 1;
+		ps->m_sBackpack			= 1;
+		}
+#endif
 	if (!m_sSuspend)
 		{
 		// Get new time

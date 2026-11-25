@@ -411,7 +411,7 @@ int main(int argc, char** argv)
 	ps3_log_init();
 	ps3_logf("[main] argc=%d argv[0]=%s", argc, (argc > 0 && argv && argv[0]) ? argv[0] : "(null)");
 #if defined(PS3_TEST)
-	ps3_log("[main] BUILD DE PRUEBA (PS3_TEST): Dude invencible, armas de un tiro, L3 = nivel siguiente");
+	ps3_log("[main] BUILD DE PRUEBA (PS3_TEST): Dude invencible, todas las armas con municion infinita, armas de un tiro, L3 = nivel siguiente");
 #endif
 
 	sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, SysutilCallback, NULL);
