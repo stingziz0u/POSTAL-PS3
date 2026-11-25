@@ -135,6 +135,11 @@ void GPU_EndFrame(void);          /* flip */
    rectangle (screen pixels) are left out. */
 void GPU_DrawScreen(const uint8_t *pixels, int key, int kx, int ky, int kw, int kh);
 
+/* [Postal] A line of text drawn over the 8 bit screen (in the RSX's copy,
+   not in the engine's buffer): the FPS counter. NULL or "" = nothing.
+   x, y in screen pixels; fg and bg are palette indices. */
+void GPU_SetOverlay(const char *text, int x, int y, int fg, int bg);
+
 /* A 32 bit image (0xAARRGGBB, w x h = the screen set by GPU_SetScreen)
    instead: the launchers, error screens. */
 void GPU_DrawScreen32(const uint32_t *argb);

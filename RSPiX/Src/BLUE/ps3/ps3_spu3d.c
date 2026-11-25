@@ -28,7 +28,7 @@
 
 #define SPU3D_NSPU	4
 #define CELL		32
-#define LIGHTS		4
+#define LIGHTS		16	/* las de luz y, desde el patch 18, las de alfa (una por nivel) */
 
 extern const uint8_t spu3d_elf[];
 
@@ -216,12 +216,23 @@ PS3_Spu3D_Shutdown(void)
 	for (k = 0; k < s_n; k++)
 	{
 		u32 cause, status;
+		uint64_t t0;
 		Ctx* c = s_ctx[k];
 		c->ctl.quit = 1;
 		__asm__ volatile("sync" ::: "memory");
 		sysSpuThreadWriteSignal(c->thread, 0, 1);
-		if (!s_dead)
+		/* el SPU avisa que sale (stat.sleeping = 2); si no, se lo termina:
+		 * un join que no vuelve deja la consola colgada al salir al XMB */
+		t0 = PS3_ProfNow();
+		while (((volatile Spu3dStat*)&c->stat)->sleeping != 2 && PS3_ProfNow() - t0 < 16000000ull)	/* 200 ms */
+			;
+		if (((volatile Spu3dStat*)&c->stat)->sleeping == 2)
 			sysSpuThreadGroupJoin(c->group, &cause, &status);
+		else
+		{
+			ps3_logf("[spu3d] el SPU %d no salio: se termina", k);
+			sysSpuThreadGroupTerminate(c->group, 0);
+		}
 		sysSpuThreadGroupDestroy(c->group);
 	}
 	sysSpuImageClose(&s_img);
@@ -393,29 +404,46 @@ PS3_Spu3D_Submit(const Spu3dJob* pJob, int x, int y, int w, int h)
 	}
 	Zone(x, y, w, h, ZoneNeed, need);
 
-	if ((pJob->flags & SPU3D_F_CLEARZ) || s_tree < 0)
+	if (pJob->flags & SPU3D_F_ALPHA)
 	{
-		/* arbol nuevo: el SPU con el que choca (su cola ya ordena) o el mas libre */
-		uint32_t best = 0xFFFFFFFFu;
+		/* alfa (patch 18): no es de ningun arbol. El SPU con el que choca, o
+		 * el ultimo (asi su tabla de 64 KB no pisa las filas de luz del 3D) */
 		for (j = 0; j < s_n; j++)
 			if ((int32_t)(need[j] - done[j]) > 0)
 			{
 				pick = j;
 				break;
 			}
-		if (pick < 0)
-			for (j = 0; j < s_n; j++)
-			{
-				uint32_t pend = s_ctx[j]->head - done[j];
-				if (pend < best)
-				{
-					best = pend;
-					pick = j;
-				}
-			}
-		s_tree = pick;
+		k = pick >= 0 ? pick : s_n - 1;
 	}
-	k = s_tree;
+	else
+	{
+		if ((pJob->flags & SPU3D_F_CLEARZ) || s_tree < 0)
+		{
+			/* arbol nuevo: el SPU con el que choca (su cola ya ordena) o el mas
+			 * libre, sin contar el del alfa si hay mas de uno */
+			uint32_t best = 0xFFFFFFFFu;
+			int n3d = s_n > 1 ? s_n - 1 : s_n;
+			for (j = 0; j < s_n; j++)
+				if ((int32_t)(need[j] - done[j]) > 0)
+				{
+					pick = j;
+					break;
+				}
+			if (pick < 0)
+				for (j = 0; j < n3d; j++)
+				{
+					uint32_t pend = s_ctx[j]->head - done[j];
+					if (pend < best)
+					{
+						best = pend;
+						pick = j;
+					}
+				}
+			s_tree = pick;
+		}
+		k = s_tree;
+	}
 
 	for (j = 0; j < s_n && s_active; j++)
 		if (j != k)

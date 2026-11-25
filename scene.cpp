@@ -714,6 +714,54 @@ static int16_t Ps3SplitBegin(CScene* pscene, RImage* pimDst, int16_t sMapX, int1
 	return 1;
 	}
 
+// PS3 (patch 18): el rspAlphaBlitT (fuego, humo) en los SPU, en este cuadro.
+static int					ms_iPs3SpuAlpha;
+
+// rspAlphaBlitT(sLevel, pma, pimSrc, pimDst, sDstX, sDstY, prcClip) como un
+// trabajo de SPU. Lo que no sirve para el SPU (origen comprimido, sin
+// memoria para la tabla) se hace aca, igual que antes.
+static void Ps3SpuAlphaBlitT(int16_t sLevel, RMultiAlpha* pma, RImage* pimSrc, RImage* pimDst,
+	int16_t sDstX, int16_t sDstY, RRect* prcClip)
+	{
+	int16_t sSrcX = 0, sSrcY = 0, sDstW = pimSrc->m_sWidth, sDstH = pimSrc->m_sHeight;
+	if (rspSimpleClip(sSrcX, sSrcY, sDstX, sDstY, sDstW, sDstH,
+		prcClip->sX, prcClip->sY, prcClip->sW, prcClip->sH) == -1)
+		return;
+	uint8_t ucTransparent = *(pma->m_pLevelOpacity);
+	if (sLevel <= int16_t((ucTransparent + 1) >> 1))
+		return;
+	uint8_t** ppucAlpha = pma->m_pGeneralAlpha[sLevel];
+
+	// Lo que va abajo de la franja 1 espera a la franja 2.
+	if (sDstY + sDstH + 1 > ms_sPs3BandY)
+		Ps3WaitBandB();
+
+	Spu3dJob job;
+	memset(&job, 0, sizeof(job));
+	bool bOk = (pimSrc->m_type == RImage::BMP8 && pimSrc->m_pData != NULL);
+	if (bOk && ppucAlpha != NULL)
+		bOk = PS3_Spu3D_Light(ppucAlpha, 256, &job.lightEa, &job.lightId) == 0;
+	if (!bOk)
+		{
+		PS3_Spu3D_WaitRect(sDstX, sDstY, sDstW, sDstH);
+		rspAlphaBlitT(sLevel, pma, pimSrc, pimDst, sDstX - sSrcX, sDstY - sSrcY, prcClip);
+		return;
+		}
+
+	job.flags		= SPU3D_F_ALPHA | (ppucAlpha == NULL ? SPU3D_F_OPAQUE : 0);
+	job.sopEa		= PS3_EA(pimSrc->m_pData);
+	job.numPts		= (uint32_t)pimSrc->m_lPitch;
+	job.dstEa		= PS3_EA(pimDst->m_pData);
+	job.dstPitch	= (uint32_t)pimDst->m_lPitch;
+	job.sx			= sSrcX;
+	job.sy			= sSrcY;
+	job.bx			= sDstX;
+	job.by			= sDstY;
+	job.bw			= sDstW;
+	job.bh			= sDstH;
+	PS3_Spu3D_Submit(&job, sDstX, sDstY, sDstW, sDstH);
+	}
+
 static void Ps3SplitEnd(CScene* pscene)
 	{
 	__asm__ volatile("lwsync" ::: "memory");
@@ -1698,6 +1746,26 @@ void CScene::Render2D(		// Returns nothing.
 		// If the alpha level is not opaque . . .
 		if (ps2Cur->m_sAlphaLevel < 255 && g_GameSettings.m_sAlphaBlend != FALSE)
 			{
+#ifdef PLATFORM_PS3
+			// Fuego y humo a los SPU (patch 18): entero, lo encola la franja 1.
+			if (ms_iPs3SpuAlpha)
+				{
+				if (sPs3Band != 2)
+					{
+					Ps3SpuAlphaBlitT(
+						ps2Cur->m_sAlphaLevel,
+						phood->m_pmaTransparency,
+						ps2Cur->m_pImage,
+						pimDst,
+						ps2Cur->m_sX2 + sDstX,
+						ps2Cur->m_sY2 + sDstY,
+						prcPs3Full);
+					PS3_ProfAdd(PS3_PROF_ALPHA, u64Ps3Prof);
+					}
+				}
+			else
+				{
+#endif
 			// Do Homogeneous Alpha blit.
 			rspAlphaBlitT(
 				ps2Cur->m_sAlphaLevel,		// Homogeneous alpha level.
@@ -1709,6 +1777,7 @@ void CScene::Render2D(		// Returns nothing.
 				prcDstClip);					// Dst clip.
 #ifdef PLATFORM_PS3
 			if (sPs3Band != 2) PS3_ProfAdd(PS3_PROF_ALPHA, u64Ps3Prof);
+				}
 #endif
 			}
 		else
@@ -2143,6 +2212,17 @@ void CScene::Render(
 #ifdef PLATFORM_PS3
 	// Los personajes 3D a los SPU, si es la pantalla (patch 16).
 	PS3_Spu3D_Begin(pimDst->m_pData, pimDst->m_sWidth, pimDst->m_sHeight, pimDst->m_lPitch);
+
+	// Fuego y humo en los SPU tambien (patch 18), si estan.
+	static int iPs3NoSpuAlpha = -1;
+	if (iPs3NoSpuAlpha < 0)
+		{
+		struct stat st;
+		iPs3NoSpuAlpha = (stat(PS3_USRDIR "/nospualpha.txt", &st) == 0);
+		if (iPs3NoSpuAlpha)
+			ps3_log("[spu3d] USRDIR/nospualpha.txt: el alfa queda en la PPU");
+		}
+	ms_iPs3SpuAlpha = PS3_Spu3D_Active() && !iPs3NoSpuAlpha;
 
 	// El 2D en dos franjas, una por hilo de hardware (patch 17).
 	int16_t sPs3Band = Ps3SplitBegin(this, pimDst, sMapX, sMapY, phood, &rDstClip);

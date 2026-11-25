@@ -50,6 +50,7 @@
 #include <sysutil/video.h>
 
 #include "ps3_gpu.h"
+#include "ps3_font.h"
 #include "ps3_gpu_shaders.h"
 
 #define FB_COUNT        3
@@ -1780,6 +1781,60 @@ GPU_End3D(void)
 
 static int Screen8(const uint8_t *pixels);
 
+/* [Postal] the FPS counter over the 8 bit screen */
+static char ov_text[32];
+static int ov_x, ov_y, ov_fg, ov_bg;
+
+void
+GPU_SetOverlay(const char *text, int x, int y, int fg, int bg)
+{
+	if (text == NULL)
+		text = "";
+	strncpy(ov_text, text, sizeof(ov_text) - 1);
+	ov_text[sizeof(ov_text) - 1] = 0;
+	ov_x = x;
+	ov_y = y;
+	ov_fg = fg;
+	ov_bg = bg;
+}
+
+static void
+Overlay8(u8 *img, u32 pitch)
+{
+	int n = (int)strlen(ov_text), i, r, b;
+	int x0 = ov_x - 2, y0 = ov_y - 2, w = n * 8 + 4, h = 20, x, y;
+
+	if (n == 0)
+		return;
+	if (x0 < 0) x0 = 0;
+	if (y0 < 0) y0 = 0;
+	if (x0 + w > scr_w) w = scr_w - x0;
+	if (y0 + h > scr_h) h = scr_h - y0;
+	if (w <= 0 || h <= 0)
+		return;
+	for (y = 0; y < h; y++)
+		memset(img + (y0 + y) * pitch + x0, ov_bg, (size_t)w);
+	for (i = 0; i < n; i++)
+	{
+		int c = (unsigned char)ov_text[i];
+		if (c < 32 || c > 126)
+			continue;
+		for (r = 0; r < 16; r++)
+		{
+			int py = ov_y + r;
+			unsigned bits = ps3_font8x16[c - 32][r];
+			if (py < 0 || py >= scr_h)
+				continue;
+			for (b = 0; b < 8; b++)
+			{
+				int px = ov_x + i * 8 + b;
+				if ((bits & (0x80 >> b)) && px >= 0 && px < scr_w)
+					img[py * pitch + px] = (u8)ov_fg;
+			}
+		}
+	}
+}
+
 static void
 ScreenQuad(int prog, u32 color, float u1, float v1)
 {
@@ -1991,6 +2046,7 @@ Screen8(const uint8_t *pixels)
 		}
 	}
 
+	Overlay8(img, pitch);
 	FlushRange(img, pitch * (u32)scr_h);
 
 	memset(&gt, 0, sizeof(gt));

@@ -98,6 +98,7 @@ extern int32_t macReserveMemBytes;
 	extern void PS3_Display_SetOverscan(int16_t sPercent);
 	extern void PS3_Display_SetStretch(int16_t sStretch);
 	extern void PS3_Display_SetSmooth(int16_t sSmooth);
+	extern void PS3_Display_SetShowFps(int16_t sShow);	// patch 18
 
 	// PS3: a 1280x720, ancho al que se componen las barras del HUD y alto
 	// reservado para cada una (el RSX las estira). Lo pone main.cpp.

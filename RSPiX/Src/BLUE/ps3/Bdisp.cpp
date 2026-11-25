@@ -35,9 +35,11 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <string.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <malloc.h>
 #include <math.h>
+#include <sys/systime.h>
 
 #include "Blue.h"
 #include "ORANGE/CDT/slist.h"
@@ -586,6 +588,65 @@ extern void PS3_Display_SetSmooth(int16_t sSmooth)
 	GPU_SetFilter2D(ms_iDispSmooth);
 	}
 
+// Contador de FPS (Opciones > Display, patch 18): arriba a la derecha del
+// juego, en la copia que va al RSX (no en el buffer del motor).
+static int					ms_iShowFps = 0;
+static uint64_t			ms_u64FpsStart = 0;
+static int					ms_iFpsFrames = 0;
+static char					ms_szFps[16] = "";
+
+extern void PS3_Display_SetShowFps(int16_t sShow)
+	{
+	ms_iShowFps = sShow ? 1 : 0;
+	if (!ms_iShowFps)
+		{
+		ms_szFps[0] = 0;
+		GPU_SetOverlay(NULL, 0, 0, 0, 0);
+		}
+	}
+
+// El color mas claro y el mas oscuro de la paleta actual.
+static void FpsColors(int* piFg, int* piBg)
+	{
+	int i, iMax = -1, iMin = 1 << 30;
+	*piFg = 255;
+	*piBg = 0;
+	for (i = 0; i < 256; i++)
+		{
+		int iLum = apeRed[i] * 3 + apeGreen[i] * 6 + apeBlue[i];
+		if (iLum > iMax) { iMax = iLum; *piFg = i; }
+		if (iLum < iMin) { iMin = iLum; *piBg = i; }
+		}
+	}
+
+static void FpsFrame(void)
+	{
+	if (!ms_iShowFps)
+		return;
+	uint64_t u64Now = PS3_ProfNow();
+	if (ms_u64FpsStart == 0)
+		ms_u64FpsStart = u64Now;
+	ms_iFpsFrames++;
+	double dSec = (double)(u64Now - ms_u64FpsStart) / (double)sysGetTimebaseFrequency();
+	if (dSec >= 0.5)
+		{
+		snprintf(ms_szFps, sizeof(ms_szFps), "%.1f FPS", ms_iFpsFrames / dSec);
+		ms_u64FpsStart = u64Now;
+		ms_iFpsFrames = 0;
+		}
+	if (ms_szFps[0] == 0)
+		return;
+
+	int iFg, iBg;
+	FpsColors(&iFg, &iBg);
+	int iW = (int)strlen(ms_szFps) * 8;
+	int iY = 6;
+	if (FramebufferHeight > 480 && ms_iHudWidth > 0
+		&& g_pfnPS3GameplayView != NULL && g_pfnPS3GameplayView() != 0)
+		iY = ms_iHudBarH + 6;	// debajo de la barra de arriba del HUD
+	GPU_SetOverlay(ms_szFps, FramebufferWidth - iW - 8, iY, iFg, iBg);
+	}
+
 extern void PS3_Display_SetHudLayout(int16_t sHudWidth, int16_t sBarH)
 	{
 	ms_iHudWidth	= sHudWidth;
@@ -655,6 +716,7 @@ extern void rspPresentFrame(void)
 		ms_iPalDirty = 0;
 		}
 
+	FpsFrame();
 	GPU_BeginFrame();
 	DrawScreen();
 	GPU_EndFrame();

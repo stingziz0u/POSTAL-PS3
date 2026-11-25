@@ -208,6 +208,7 @@ class CGameSettings : CSettings
 		int16_t		m_sPs3Stretch;								// TRUE: llenar la pantalla
 		int16_t		m_sPs3Smooth;								// TRUE: filtro bilineal
 		int16_t		m_sPs3WideScreen;							// 0 640x480, 1 854x480, 2 1280x720 (al reiniciar)
+		int16_t		m_sPs3ShowFps;								// TRUE: contador de FPS arriba a la derecha
 
 		static void Ps3DisplayDefaults(CGameSettings* pgs);
 		void Ps3ApplyDisplay(void);

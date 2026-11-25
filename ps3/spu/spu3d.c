@@ -17,6 +17,7 @@
 
 #include <spu_intrinsics.h>
 #include <spu_mfcio.h>
+#include <sys/spu_thread.h>
 #include <string.h>
 
 #include "spu3d.h"
@@ -50,6 +51,7 @@ static uint8_t texBuf[TRI_CHUNK + 32] __attribute__((aligned(128)));
 
 static uint64_t ringEa, ctlEa, statEa;
 static uint32_t skipped;
+static uint32_t alphaTag;	/* tabla de alfa que esta en light[] (0 = las filas de luz) */
 
 static void
 waitTag(uint32_t tag)
@@ -170,6 +172,12 @@ raster(void)
 		if (fog)
 		{
 			int need = 0;
+			if (alphaTag != 0)
+			{
+				/* light[] tenia una tabla de alfa: las filas de luz no valen */
+				memset(lightTag, 0, sizeof(lightTag));
+				alphaTag = 0;
+			}
 			for (i = 0; i < c; i++)
 			{
 				uint32_t col = i < ct ? tex[i] : 0;
@@ -252,10 +260,99 @@ blitClip(void)
 	}
 }
 
+/* rspAlphaBlitT: por tiras de hasta 112 x 144 (el origen en clip[], la
+ * pantalla en tile[]); la tabla del nivel entera en light[]. */
+#define ACOLS	112
+
+static void
+alphaJob(void)
+{
+	int x0, y0, j, i;
+	int opaque = (job.flags & SPU3D_F_OPAQUE) != 0;
+
+	if (job.bw <= 0 || job.bh <= 0)
+		return;
+	if (!opaque && alphaTag != job.lightId)
+	{
+		uint32_t k;
+		for (k = 0; k < 4; k++)
+			mfc_get(light[k * 64], job.lightEa + k * 16384, 16384, TAG_LIGHT, 0, 0);
+		waitTag(TAG_LIGHT);
+		alphaTag = job.lightId;
+		memset(lightTag, 0, sizeof(lightTag));
+	}
+
+	for (y0 = 0; y0 < job.bh; y0 += SPU3D_MAX_Z)
+	{
+		int rows = job.bh - y0 > SPU3D_MAX_Z ? SPU3D_MAX_Z : job.bh - y0;
+		for (x0 = 0; x0 < job.bw; x0 += ACOLS)
+		{
+			int cols = job.bw - x0 > ACOLS ? ACOLS : job.bw - x0;
+			for (j = 0; j < rows; j++)
+			{
+				uint32_t sea = job.sopEa + (uint32_t)((job.sy + y0 + j) * (int32_t)job.numPts + job.sx + x0);
+				uint32_t dea = job.dstEa + (uint32_t)((job.by + y0 + j) * (int32_t)job.dstPitch + job.bx + x0);
+				uint32_t sa = sea & ~15u, se = (sea + cols + 15) & ~15u;
+				uint32_t da = dea & ~15u, de = (dea + cols + 15) & ~15u;
+				mfc_get(clip + j * CP, sa, se - sa, TAG_IN, 0, 0);
+				mfc_get(tile + j * TP, da, de - da, TAG_DST, 0, 0);
+			}
+			waitTag(TAG_IN);
+			waitTag(TAG_DST);
+			for (j = 0; j < rows; j++)
+			{
+				uint32_t sea = job.sopEa + (uint32_t)((job.sy + y0 + j) * (int32_t)job.numPts + job.sx + x0);
+				uint32_t dea = job.dstEa + (uint32_t)((job.by + y0 + j) * (int32_t)job.dstPitch + job.bx + x0);
+				const uint8_t* ps = clip + j * CP + (sea & 15);
+				uint8_t* pd = tile + j * TP + (dea & 15);
+				if (opaque)
+				{
+					for (i = 0; i < cols; i++)
+					{
+						uint8_t c = ps[i];
+						pd[i] = c ? c : pd[i];
+					}
+				}
+				else
+				{
+					for (i = 0; i < cols; i++)
+					{
+						uint8_t c = ps[i];
+						uint8_t d = pd[i];
+						uint8_t b = light[c][d];
+						pd[i] = c ? b : d;
+					}
+				}
+			}
+			for (j = 0; j < rows; j++)
+			{
+				uint32_t dea = job.dstEa + (uint32_t)((job.by + y0 + j) * (int32_t)job.dstPitch + job.bx + x0);
+				uint32_t da = dea & ~15u, de = (dea + cols + 15) & ~15u;
+				mfc_put(tile + j * TP, da, de - da, TAG_DST, 0, 0);
+			}
+			waitTag(TAG_DST);
+		}
+	}
+	/* el recorte queda en 0 para el 3D indirecto */
+	{
+		vector unsigned char v = spu_splats((unsigned char)0);
+		vector unsigned char* p = (vector unsigned char*)clip;
+		int n = (SPU3D_MAX_Z * CP) / 16;
+		for (i = 0; i < n; i++)
+			p[i] = v;
+	}
+}
+
 static void
 process(void)
 {
 	int zy;
+
+	if (job.flags & SPU3D_F_ALPHA)
+	{
+		alphaJob();
+		return;
+	}
 
 	if (job.zw <= 0 || job.zw > SPU3D_MAX_Z || job.zh <= 0 || job.zh > SPU3D_MAX_Z)
 		return;
@@ -390,5 +487,11 @@ main(uint64_t arg1, uint64_t arg2, uint64_t arg3, uint64_t arg4)
 		statBuf[3] = skipped;
 		putStat();
 	}
+	/* que la PPU sepa que salio, y salir como hilo de SPU (con return solo,
+	 * el grupo no termina y sysSpuThreadGroupJoin no vuelve: la consola se
+	 * reiniciaba al salir al XMB, patch 17) */
+	statBuf[1] = 2;
+	putStat();
+	spu_thread_exit(0);
 	return 0;
 }

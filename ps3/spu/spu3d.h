@@ -24,6 +24,15 @@
 #define SPU3D_F_DRAW		2	/* rasterizar (si no, solo el clear) */
 #define SPU3D_F_FOG			4	/* luz por profundidad (3DLighting = 1) */
 #define SPU3D_F_INDIRECT	8	/* parcialmente afuera: buffer de recorte + blit */
+#define SPU3D_F_ALPHA		16	/* patch 18: rspAlphaBlitT (fuego, humo), no es 3D */
+#define SPU3D_F_OPAQUE		32	/* con ALPHA: el nivel es opaco (rspBlitT transparente 0) */
+
+/* Un trabajo ALPHA usa los mismos campos asi:
+ *   sopEa, numPts	la imagen de origen (BMP8) y su pitch
+ *   lightEa, lightId	la tabla del nivel (256 filas de 256, contigua)
+ *   dstEa, dstPitch	la pantalla
+ *   sx, sy		desde donde se lee el origen (ya recortado)
+ *   bx, by, bw, bh	adonde va en la pantalla (ya recortado) */
 
 typedef struct Spu3dJob
 {
@@ -52,7 +61,7 @@ typedef struct Spu3dCtl		/* la escribe la PPU */
 typedef struct Spu3dStat	/* la escribe el SPU (los primeros 16 bytes) */
 {
 	uint32_t	done;		/* trabajos terminados */
-	uint32_t	sleeping;	/* 1: esperando la senial */
+	uint32_t	sleeping;	/* 1: esperando la senial; 2: termino (salir) */
 	uint32_t	busy;		/* ticks del decrementador trabajando */
 	uint32_t	skipped;	/* triangulos con indices fuera del mar de puntos */
 	uint32_t	pad[28];
