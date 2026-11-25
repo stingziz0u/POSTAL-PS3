@@ -174,8 +174,8 @@ PS3_C_SRCS := \
 	RSPiX/Src/BLUE/ps3/ps3_debug.c
 
 # ps3_gpu.c va aparte: -O1 -fno-inline (los stubs de syscall de PSL1GHT no
-# sobreviven al inlining agresivo, 4.2). ps3_spu3d.c tambien llama a lv2.
-PS3_GPU_SRCS := RSPiX/Src/BLUE/ps3/ps3_gpu.c RSPiX/Src/BLUE/ps3/ps3_spu3d.c
+# sobreviven al inlining agresivo, 4.2). ps3_spu3d.c y ps3_band.c tambien llaman a lv2.
+PS3_GPU_SRCS := RSPiX/Src/BLUE/ps3/ps3_gpu.c RSPiX/Src/BLUE/ps3/ps3_spu3d.c RSPiX/Src/BLUE/ps3/ps3_band.c
 
 ENGINE_OBJS := $(addprefix $(OBJDIR)/,$(GAME_SRCS:.cpp=.o) $(RSPIX_SRCS:.cpp=.o) $(WISHPIX_SRCS:.cpp=.o))
 PS3_CXX_OBJS := $(addprefix $(OBJDIR)/,$(PS3_CXX_SRCS:.cpp=.o))

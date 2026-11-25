@@ -309,7 +309,11 @@ class CScene
 			CSprite*		pSprite,			// Tree of sprites to render.
 			CHood*		phood,			// Da hood, homey.
 			RRect*		prcDstClip,		// Dst clip rect.
-			CSprite*		psXRayee);		// XRayee, if not NULL.
+			CSprite*		psXRayee			// XRayee, if not NULL.
+#ifdef PLATFORM_PS3
+			, int16_t	sPs3Band = 0	// PS3: 0 un hilo, 1 franja de arriba + 3D, 2 franja de abajo
+#endif
+			);
 
 		// Render a 2D sprite.
 		void Render2D(					// Returns nothing.
@@ -319,7 +323,23 @@ class CScene
 			CSprite2*	ps2Cur,		// Tree of sprites to render.
 			CHood*		phood,		// Da hood, homey.
 			RRect*		prcDstClip,	// Dst clip rect.
-			CSprite*		psXRayee);	// XRayee, if not NULL.
+			CSprite*		psXRayee		// XRayee, if not NULL.
+#ifdef PLATFORM_PS3
+			, int16_t	sPs3Band = 0
+#endif
+			);
+
+#ifdef PLATFORM_PS3
+		// PS3 (patch 17): las capas de la escena en un hilo (sPs3Band 0) o en
+		// una de las dos franjas (1 o 2, ver scene.cpp).
+		void Ps3Layers(
+			RImage*		pimDst,
+			int16_t		sMapX,
+			int16_t		sMapY,
+			CHood*		phood,
+			RRect*		prcDstClip,
+			int16_t		sPs3Band);
+#endif
 
 		// Draw a 2D line.
 		void Line2D(							// Returns nothing.

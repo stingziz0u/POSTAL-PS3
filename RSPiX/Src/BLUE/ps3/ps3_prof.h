@@ -25,6 +25,8 @@ enum
 	PS3_PROF_PRESENT,	/* rspPresentFrame: el cuadro a la RSX */
 	PS3_PROF_AUDIO,		/* la mezcla, en el hilo de audio */
 	PS3_PROF_SPUWAIT,	/* la escena esperando a los SPU del 3D (patch 16) */
+	PS3_PROF_BAND,		/* el segundo hilo dibujando su franja del 2D (patch 17) */
+	PS3_PROF_BANDWAIT,	/* el hilo del juego esperando que termine la franja */
 	PS3_PROF_COUNT
 };
 

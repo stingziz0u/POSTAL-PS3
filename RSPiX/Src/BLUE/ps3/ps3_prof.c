@@ -65,6 +65,14 @@ void PS3_ProfFrame(void)
 			uint64_t u64Busy;
 			int iSpus;
 			PS3_Spu3D_TakeStats(&u32Jobs, &u64Busy, &iSpus, &u32Skipped);
+			if (g_au32Ps3ProfN[PS3_PROF_BAND] > 0)
+			{
+				unsigned uBand = PerFrame(PS3_PROF_BAND, dTicksPerMs);
+				unsigned uBandWait = PerFrame(PS3_PROF_BANDWAIT, dTicksPerMs);
+				ps3_logf("[perf] 2D en dos hilos: el segundo %u.%u ms por frame (su franja), "
+					"el del juego esperandolo al final %u.%u ms",
+					uBand / 10, uBand % 10, uBandWait / 10, uBandWait % 10);
+			}
 			if (iSpus > 0)
 			{
 				unsigned uWait = PerFrame(PS3_PROF_SPUWAIT, dTicksPerMs);

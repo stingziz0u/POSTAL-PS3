@@ -323,7 +323,10 @@
 #ifdef PLATFORM_PS3
 #include "ps3_prof.h"
 #include "ps3_spu3d.h"
+#include "ps3_band.h"
 #include "ps3_log.h"
+#include <vector>
+#include <sys/stat.h>
 #endif
 #include "game.h"
 #include "alphablitforpostal.h"
@@ -606,6 +609,126 @@ CScene::Render3D(
 ////////////////////////////////////////////////////////////////////////////////
 #define PS3_EA(p)	((uint32_t)(uintptr_t)(p))
 
+////////////////////////////////////////////////////////////////////////////////
+// PS3 (patch 17): el 2D de la escena en dos franjas, una por hilo de hardware.
+//
+// El hilo del juego (franja 1) recorre la escena como siempre, pero el 2D lo
+// recorta a la mitad de arriba; ademas hace todo el 3D, las lineas, los
+// textos y el rayo X. El segundo hilo (franja 2, ps3_band.c) recorre los
+// mismos sprites en el mismo orden y dibuja solo el 2D de la mitad de abajo.
+// Cada uno numera los sprites al recorrerlos y publica cuantos termino:
+//  - la franja 2 no dibuja el sprite j hasta que la 1 termino los j
+//    anteriores (sus trabajos de 3D ya estan en la grilla de los SPU);
+//  - la franja 1 no escribe en la mitad de abajo por el sprite k (3D, linea,
+//    texto, rayo X) hasta que la 2 termino los k anteriores.
+// Asi la pintura de atras para adelante queda igual en las dos mitades.
+// Los sprites a borrar (InDeleteOnRender) se borran cuando terminan las dos.
+////////////////////////////////////////////////////////////////////////////////
+static int					ms_iPs3Split;			// 1 mientras las dos franjas dibujan
+static int					ms_iPs3SplitOff;		// sin segundo hilo (o se colgo)
+static RRect				ms_arcPs3Band[2];		// recorte 2D de cada franja
+static int16_t				ms_sPs3BandY;			// primera linea de la franja de abajo
+static volatile int32_t	ms_lPs3ProgA;			// sprites terminados por la franja 1
+static volatile int32_t	ms_lPs3ProgB;			// sprites terminados por la franja 2
+static int32_t				ms_alPs3Idx[3];		// numero de sprite de cada recorrido
+static int32_t				ms_lPs3CurA;			// sprite que esta dibujando la franja 1
+static std::vector<CSprite*>	ms_vPs3Delete;	// InDeleteOnRender de la franja 1
+
+// Lo que necesita la franja 2 para recorrer la escena.
+static CScene*				ms_pPs3Scene;
+static RImage*				ms_pimPs3Dst;
+static int16_t				ms_sPs3MapX, ms_sPs3MapY;
+static CHood*				ms_phoodPs3;
+static RRect				ms_rcPs3Clip;
+
+static void Ps3SplitBroken(const char* pszWhy)
+	{
+	if (!ms_iPs3SplitOff)
+		ps3_logf("[2d] %s: el 2D vuelve a un hilo", pszWhy);
+	ms_iPs3SplitOff = 1;
+	}
+
+// Franja 1: antes de escribir en la mitad de abajo por el sprite actual.
+static void Ps3WaitBandB(void)
+	{
+	if (ms_iPs3Split && !PS3_Band_WaitProg(&ms_lPs3ProgB, ms_lPs3CurA))
+		Ps3SplitBroken("el segundo hilo no avanza");
+	}
+
+static RRect* Ps3Clip2D(int16_t sPs3Band, RRect* prcDstClip)
+	{
+	return sPs3Band == 0 ? prcDstClip : &ms_arcPs3Band[sPs3Band - 1];
+	}
+
+// Lo que hace el segundo hilo en cada cuadro.
+static void Ps3BandMain(void)
+	{
+	uint64_t u64Prof = PS3_ProfNow();
+	ms_pPs3Scene->Ps3Layers(ms_pimPs3Dst, ms_sPs3MapX, ms_sPs3MapY, ms_phoodPs3, &ms_rcPs3Clip, 2);
+	__asm__ volatile("lwsync" ::: "memory");
+	ms_lPs3ProgB = 0x7FFFFFFF;	// la franja 1 ya no espera
+	PS3_ProfAdd(PS3_PROF_BAND, u64Prof);
+	}
+
+// Arranca la franja 2 si conviene. Devuelve la franja del hilo del juego.
+static int16_t Ps3SplitBegin(CScene* pscene, RImage* pimDst, int16_t sMapX, int16_t sMapY,
+	CHood* phood, RRect* prcDstClip)
+	{
+	static int iInit = 0;
+	if (iInit == 0)
+		{
+		struct stat st;
+		iInit = 1;
+		if (stat(PS3_USRDIR "/nosplit2d.txt", &st) == 0)
+			{
+			ps3_log("[2d] USRDIR/nosplit2d.txt: el 2D queda en un hilo");
+			ms_iPs3SplitOff = 1;
+			}
+		else if (PS3_Band_Start(Ps3BandMain) != 0)
+			ms_iPs3SplitOff = 1;
+		}
+	if (ms_iPs3SplitOff || prcDstClip->sH < 128 || prcDstClip->sW <= 0)
+		return 0;
+
+	// Corte en una linea multiplo de 32 (las celdas de la grilla de los SPU).
+	int16_t sMid = (prcDstClip->sY + prcDstClip->sH / 2 + 16) & ~31;
+	if (sMid <= prcDstClip->sY + 32 || sMid >= prcDstClip->sY + prcDstClip->sH - 32)
+		return 0;
+	ms_sPs3BandY = sMid;
+	ms_arcPs3Band[0] = RRect(prcDstClip->sX, prcDstClip->sY, prcDstClip->sW, sMid - prcDstClip->sY);
+	ms_arcPs3Band[1] = RRect(prcDstClip->sX, sMid, prcDstClip->sW, prcDstClip->sY + prcDstClip->sH - sMid);
+
+	ms_pPs3Scene = pscene;
+	ms_pimPs3Dst = pimDst;
+	ms_sPs3MapX = sMapX;
+	ms_sPs3MapY = sMapY;
+	ms_phoodPs3 = phood;
+	ms_rcPs3Clip = *prcDstClip;
+	ms_alPs3Idx[1] = 0;
+	ms_alPs3Idx[2] = 0;
+	ms_lPs3ProgA = 0;
+	ms_lPs3ProgB = 0;
+	ms_lPs3CurA = 0;
+	ms_iPs3Split = 1;
+	PS3_Band_Kick();
+	return 1;
+	}
+
+static void Ps3SplitEnd(CScene* pscene)
+	{
+	__asm__ volatile("lwsync" ::: "memory");
+	ms_lPs3ProgA = 0x7FFFFFFF;	// la franja 2 ya no espera
+	if (!PS3_Band_Join())
+		Ps3SplitBroken("el segundo hilo no termino");
+	ms_iPs3Split = 0;
+	for (size_t i = 0; i < ms_vPs3Delete.size(); i++)
+		{
+		pscene->RemoveSprite(ms_vPs3Delete[i]);
+		delete ms_vPs3Delete[i];
+		}
+	ms_vPs3Delete.clear();
+	}
+
 static bool Ps3Spu3dFits(RPipeLine& pipe, CSprite3* ps3)
 	{
 	if (!PS3_Spu3D_Active() || pipe.m_pZB == NULL || pipe.m_pimClipBuf == NULL)
@@ -767,6 +890,11 @@ static void Ps3Spu3dSubmit(
 				}
 			}
 		}
+
+	// La franja 2 tiene que haber terminado lo que va abajo de esto (y la
+	// linea de mas que puede tocar un pitch que no es multiplo de 16).
+	if (sW > 0 && sH > 0 && sY + sH + 1 > ms_sPs3BandY)
+		Ps3WaitBandB();
 
 	PS3_Spu3D_Submit(&job, sX, sY, sW, sH);
 	}
@@ -935,8 +1063,10 @@ if (g_bSceneDontBlit == false)
 		const bool bPs3Spu = Ps3Spu3dFits(m_pipeline, ps3Cur);
 		if (bPs3Spu == false)
 			{
-			// En la PPU con la escena en los SPU: nada en vuelo.
+			// En la PPU con la escena en los SPU: nada en vuelo, y la franja 2
+			// al dia (escribe en toda la pantalla).
 			PS3_Spu3D_WaitAll();
+			Ps3WaitBandB();
 #endif
 		// Transform pts through *ptransRender, view, and finally screen transforms.
 		m_pipeline.Transform(
@@ -1511,8 +1641,17 @@ void CScene::Render2D(		// Returns nothing.
 	CSprite2*	ps2Cur,		// Tree of sprites to render.
 	CHood*		phood,		// Da hood, homey.
 	RRect*		prcDstClip,	// Dst clip rect.
-	CSprite*		psprXRayee)	// XRayee, if not NULL.
+	CSprite*		psprXRayee	// XRayee, if not NULL.
+#ifdef PLATFORM_PS3
+	, int16_t	sPs3Band
+#endif
+	)
 	{
+#ifdef PLATFORM_PS3
+	// En dos franjas cada hilo recorta a la suya; el rayo X lo hace entero la 1.
+	RRect*	prcPs3Full	= prcDstClip;
+	prcDstClip			= Ps3Clip2D(sPs3Band, prcDstClip);
+#endif
 	// Make sure the stuff we need is there.
 	ASSERT(ps2Cur->m_pImage != NULL);
 
@@ -1551,7 +1690,7 @@ void CScene::Render2D(		// Returns nothing.
 				*prcDstClip);					// Dst clip.
 			}
 #ifdef PLATFORM_PS3
-		PS3_ProfAdd(PS3_PROF_ALPHA, u64Ps3Prof);
+		if (sPs3Band != 2) PS3_ProfAdd(PS3_PROF_ALPHA, u64Ps3Prof);
 #endif
 		}
 	else
@@ -1569,7 +1708,7 @@ void CScene::Render2D(		// Returns nothing.
 				ps2Cur->m_sY2 + sDstY,		// 2D Dst coord.
 				prcDstClip);					// Dst clip.
 #ifdef PLATFORM_PS3
-			PS3_ProfAdd(PS3_PROF_ALPHA, u64Ps3Prof);
+			if (sPs3Band != 2) PS3_ProfAdd(PS3_PROF_ALPHA, u64Ps3Prof);
 #endif
 			}
 		else
@@ -1646,6 +1785,14 @@ void CScene::Render2D(		// Returns nothing.
 						int16_t	sAlphaX	= (sXRayeeX + sXRayeeW / 2 - phood->m_pimXRayMask->m_sWidth / 2) - ps2Cur->m_sX2;
 						int16_t	sAlphaY	= (sXRayeeY + sXRayeeH / 2 - phood->m_pimXRayMask->m_sHeight / 2) - ps2Cur->m_sY2;
 
+#ifdef PLATFORM_PS3
+						// En dos franjas el rayo X lo hace entero la 1 (copia la pared
+						// y arma la mascara en memoria nueva): la 2 lo saltea.
+						if (sPs3Band != 2)
+							{
+							if (sPs3Band == 1)
+								Ps3WaitBandB();
+#endif
 						// Set position of alpha effect.
 						g_alphaBlit(
 								ps2Cur->m_pImage,				// Source image.
@@ -1656,9 +1803,12 @@ void CScene::Render2D(		// Returns nothing.
 								sAlphaY,							// Source coordinate in pimSrc to start blit.
 								ps2Cur->m_sX2 + sDstX,		// Destination coordinate in pimDst for pimSrc(0,0).
 								ps2Cur->m_sY2 + sDstY,		// Destination coordinate in pimDst for pimSrc(0,0).
-								*prcDstClip);					// Rectangle to clip Dst to.
 #ifdef PLATFORM_PS3
-						PS3_ProfAdd(PS3_PROF_ALPHA, u64Ps3Prof);
+								*prcPs3Full);					// Rectangle to clip Dst to.
+							PS3_ProfAdd(PS3_PROF_ALPHA, u64Ps3Prof);
+							}
+#else
+								*prcDstClip);					// Rectangle to clip Dst to.
 #endif
 						}
 					}
@@ -1703,13 +1853,31 @@ void CScene::Render(			// Returns nothing.
 	CSprite*		pSprite,		// Tree of sprites to render.
 	CHood*		phood,		// Da hood, homey.
 	RRect*		prcDstClip,	// Dst clip rect.
-	CSprite*		psprXRayee)	// XRayee, if not NULL.
+	CSprite*		psprXRayee	// XRayee, if not NULL.
+#ifdef PLATFORM_PS3
+	, int16_t	sPs3Band
+#endif
+	)
 	{
 	while (pSprite != NULL)
 		{
 		// Make sure sprite isn't hidden (if it is, skip it)
 		if (!(pSprite->m_sInFlags & CSprite::InHidden))
 			{
+#ifdef PLATFORM_PS3
+			// Numero de este sprite en el recorrido (patch 17, ver Ps3SplitBegin).
+			int32_t lPs3Idx = ms_alPs3Idx[sPs3Band]++;
+			if (sPs3Band == 2)
+				{
+				// La franja 1 tiene que haber terminado los anteriores.
+				if (!PS3_Band_WaitProg(&ms_lPs3ProgA, lPs3Idx))
+					Ps3SplitBroken("el hilo del juego no avanza");
+				}
+			else if (sPs3Band == 1)
+				ms_lPs3CurA = lPs3Idx;
+
+			if (sPs3Band != 2)
+#endif
 			// Set flag to indicate sprite was rendered.  As of right now, the sprite WILL
 			// be rendered if we get this far, but if the logic changes, the setting of
 			// this flag might need to be moved to somewhere else.
@@ -1728,15 +1896,25 @@ void CScene::Render(			// Returns nothing.
 					uint64_t u64Ps3Prof = PS3_ProfNow();
 					if (PS3_Spu3D_Active())
 						{
-						// Que no pise (ni lea) un personaje que el SPU todavia esta dibujando.
+						// Que no pise (ni lea) un personaje que el SPU todavia esta
+						// dibujando. La franja 2 mira solo su mitad; la 1, todo (el
+						// rayo X lo dibuja entero).
 						CSprite2* ps2Ps3 = (CSprite2*)pSprite;
+						int16_t sPs3X = ps2Ps3->m_sX2 + sDstX, sPs3Y = ps2Ps3->m_sY2 + sDstY;
 						int16_t sPs3W = ps2Ps3->m_pImage->m_sWidth, sPs3H = ps2Ps3->m_pImage->m_sHeight;
 						if (ps2Ps3->m_pimAlpha != NULL)
 							{
 							if (ps2Ps3->m_pimAlpha->m_sWidth > sPs3W) sPs3W = ps2Ps3->m_pimAlpha->m_sWidth;
 							if (ps2Ps3->m_pimAlpha->m_sHeight > sPs3H) sPs3H = ps2Ps3->m_pimAlpha->m_sHeight;
 							}
-						PS3_Spu3D_WaitRect(ps2Ps3->m_sX2 + sDstX, ps2Ps3->m_sY2 + sDstY, sPs3W, sPs3H);
+						if (sPs3Band == 2)
+							{
+							RRect rcPs3(sPs3X, sPs3Y, sPs3W, sPs3H);
+							if (rcPs3.ClipTo(&ms_arcPs3Band[1]) != -1)
+								PS3_Spu3D_WaitRect(rcPs3.sX, rcPs3.sY, rcPs3.sW, rcPs3.sH);
+							}
+						else
+							PS3_Spu3D_WaitRect(sPs3X, sPs3Y, sPs3W, sPs3H);
 						}
 #endif
 					Render2D(					// Returns nothing.
@@ -1746,9 +1924,14 @@ void CScene::Render(			// Returns nothing.
 						(CSprite2*)pSprite,	// Tree of sprites to render.
 						phood,					// Da hood, homey.
 						prcDstClip,				// Dst clip rect.
-						psprXRayee);			// XRayee, if not NULL.
+						psprXRayee				// XRayee, if not NULL.
 #ifdef PLATFORM_PS3
-					PS3_ProfAdd(PS3_PROF_2D, u64Ps3Prof);
+						, sPs3Band
+#endif
+						);
+#ifdef PLATFORM_PS3
+					if (sPs3Band != 2)
+						PS3_ProfAdd(PS3_PROF_2D, u64Ps3Prof);
 #endif
 		// ****TEMP****
 		}
@@ -1760,6 +1943,9 @@ void CScene::Render(			// Returns nothing.
 				case CSprite::Standard3d:	// *** g_bSceneDontBlit is checked inside Render3D() 10/03/99 ***
 					{
 #ifdef PLATFORM_PS3
+					// El 3D lo hace la franja 1 (sus trabajos de SPU ya esperan a la 2).
+					if (sPs3Band == 2)
+						break;
 					uint64_t u64Ps3Prof = PS3_ProfNow();
 #endif
 					Render3D(					// Returns happy thoughts.
@@ -1778,11 +1964,17 @@ void CScene::Render(			// Returns nothing.
 
 				case CSprite::Line2d:
 					{
+#ifdef PLATFORM_PS3
+					// Las lineas, enteras, las hace la franja 1.
+					if (sPs3Band == 2)
+						break;
+#endif
 		// ****TEMP****
 		if (g_bSceneDontBlit == false)
 		{
 		// ****END TEMP****
 #ifdef PLATFORM_PS3
+					Ps3WaitBandB();
 					if (PS3_Spu3D_Active())
 						{
 						CSpriteLine2d* psl2Ps3 = (CSpriteLine2d*)pSprite;
@@ -1809,11 +2001,16 @@ void CScene::Render(			// Returns nothing.
 
 				case CSprite::Cylinder3d:
 					{
+#ifdef PLATFORM_PS3
+					if (sPs3Band == 2)
+						break;
+#endif
 		// ****TEMP****
 		if (g_bSceneDontBlit == false)
 		{
 		// ****END TEMP****
 #ifdef PLATFORM_PS3
+					Ps3WaitBandB();
 					PS3_Spu3D_WaitAll();
 #endif
 					RenderCylinder3D(						// Returns nothing.
@@ -1834,7 +2031,11 @@ void CScene::Render(			// Returns nothing.
 				}
 
 			// ****TEMP****
-			if (g_bSceneDontBlit == false)
+			if (g_bSceneDontBlit == false
+#ifdef PLATFORM_PS3
+				&& sPs3Band != 2	// el texto, entero, lo hace la franja 1
+#endif
+				)
 			{
 			// ****END TEMP****
 			// If there's some text . . .
@@ -1851,6 +2052,7 @@ void CScene::Render(			// Returns nothing.
 				if (sW > 0 && sH > 0)
 					{
 #ifdef PLATFORM_PS3
+					Ps3WaitBandB();
 					PS3_Spu3D_WaitAll();
 #endif
 					ms_print.SetColumn(
@@ -1870,6 +2072,20 @@ void CScene::Render(			// Returns nothing.
 			}
 			// ****END TEMP****
 
+#ifdef PLATFORM_PS3
+			// Este sprite listo (los hijos tienen numeros mas altos).
+			if (sPs3Band == 1)
+				{
+				__asm__ volatile("lwsync" ::: "memory");
+				ms_lPs3ProgA = lPs3Idx + 1;
+				}
+			else if (sPs3Band == 2)
+				{
+				__asm__ volatile("lwsync" ::: "memory");
+				ms_lPs3ProgB = lPs3Idx + 1;
+				}
+#endif
+
 			// If this sprite has any children . . .
 			if (pSprite->m_psprHeadChild != NULL)
 				{
@@ -1880,7 +2096,11 @@ void CScene::Render(			// Returns nothing.
 					pSprite->m_psprHeadChild,	// Tree of sprites to render.
 					phood,							// Da hood, homey.
 					prcDstClip,						// Dst clip rect.
-					psprXRayee);					// XRayee, if not NULL.
+					psprXRayee						// XRayee, if not NULL.
+#ifdef PLATFORM_PS3
+					, sPs3Band
+#endif
+					);
 				}
 			}
 
@@ -1923,8 +2143,13 @@ void CScene::Render(
 #ifdef PLATFORM_PS3
 	// Los personajes 3D a los SPU, si es la pantalla (patch 16).
 	PS3_Spu3D_Begin(pimDst->m_pData, pimDst->m_sWidth, pimDst->m_sHeight, pimDst->m_lPitch);
-#endif
 
+	// El 2D en dos franjas, una por hilo de hardware (patch 17).
+	int16_t sPs3Band = Ps3SplitBegin(this, pimDst, sMapX, sMapY, phood, &rDstClip);
+	Ps3Layers(pimDst, sMapX, sMapY, phood, &rDstClip, sPs3Band);
+	if (sPs3Band != 0)
+		Ps3SplitEnd(this);
+#else
 	// Go through all the layers, back to front
 	for (int16_t sLayer = 0; sLayer < m_sNumLayers; sLayer++)
 		{
@@ -1971,6 +2196,7 @@ void CScene::Render(
 				}
 			}
 		}
+#endif	// !PLATFORM_PS3
 #ifdef PLATFORM_PS3
 	// Nada en vuelo al salir: despues viene el HUD y la presentacion.
 	PS3_Spu3D_End();
@@ -1978,6 +2204,77 @@ void CScene::Render(
 #endif
 	}
 
+
+#ifdef PLATFORM_PS3
+////////////////////////////////////////////////////////////////////////////////
+// Las capas de atras para adelante (lo de CScene::Render). sPs3Band 1 o 2:
+// una de las dos franjas; la 2 no borra ni marca nada (ver Ps3SplitBegin).
+////////////////////////////////////////////////////////////////////////////////
+void CScene::Ps3Layers(
+	RImage*		pimDst,
+	int16_t		sMapX,
+	int16_t		sMapY,
+	CHood*		phood,
+	RRect*		prcDstClip,
+	int16_t		sPs3Band)
+	{
+	CSprite*	psprXRayee	= NULL;	// XRayee when not NULL.
+
+	// Go through all the layers, back to front
+	for (int16_t sLayer = 0; sLayer < m_sNumLayers; sLayer++)
+		{
+		// Get pointer to layer (more readable)
+		Layer* pLayer = &m_pLayers[sLayer];
+
+		// Make sure layer isn't hidden (if it is, skip it)
+		if (!(pLayer->m_bHidden))
+			{
+			// Go through all the sprites stored in this layer
+			for (msetSprites::iterator iSprite = pLayer->m_sprites.begin(); iSprite != pLayer->m_sprites.end(); )
+				{
+				CSprite* pSprite = *iSprite;
+
+				Render(				// Returns nothing.
+					pimDst,			// Destination image.
+					-sMapX,			// Destination 2D x coord.
+					-sMapY,			// Destination 2D y coord.
+					pSprite,			// Tree of sprites to render.
+					phood,			// Da hood, homey.
+					prcDstClip,		// Dst clip rect.
+					psprXRayee,		// XRayee, if not NULL.
+					sPs3Band);
+
+				// Move to next item before deleting this one.
+				iSprite++;
+
+				// If this sprite wanted to be deleted after use . . .
+				if (pSprite->m_sInFlags & CSprite::InDeleteOnRender)
+					{
+					if (sPs3Band == 0)
+						{
+						RemoveSprite(pSprite);
+						// Be gone, vile weed.
+						delete pSprite;
+						}
+					else if (sPs3Band == 1)
+						{
+						// La otra franja todavia lo puede estar recorriendo.
+						ms_vPs3Delete.push_back(pSprite);
+						}
+					}
+				else
+					{
+					// If this sprite is an xrayee, add it to the container
+					if (pSprite->m_sInFlags & CSprite::InXrayee)
+						{
+						psprXRayee	= pSprite;
+						}
+					}
+				}
+			}
+		}
+	}
+#endif	// PLATFORM_PS3
 
 ////////////////////////////////////////////////////////////////////////////////
 // Setup render pipeline.  Use this function to setup or alter the pipeline.

@@ -112,6 +112,7 @@ WaitSpu(int k, uint32_t v)
 	if ((int32_t)(Done(k) - v) >= 0)
 		return;
 	t0 = PS3_ProfNow();
+	__asm__ volatile("or 1,1,1");	/* esperando: prioridad baja (el otro hilo de la PPU dibuja) */
 	while ((int32_t)(Done(k) - v) < 0)
 	{
 		if (PS3_ProfNow() - t0 > 79800000ull)	/* 1 s */
@@ -120,6 +121,7 @@ WaitSpu(int k, uint32_t v)
 			break;
 		}
 	}
+	__asm__ volatile("or 2,2,2");
 	__asm__ volatile("lwsync" ::: "memory");
 	PS3_ProfAdd(PS3_PROF_SPUWAIT, t0);
 }
