@@ -851,6 +851,56 @@ static void Ps3SpuGeneralAlphaBlit(int16_t sLevel, RMultiAlpha* pma, RImage* pim
 	PS3_Spu3D_SubmitEx(&job, sDstX, sDstY, sDstW, sDstH, &ex, sizeof(ex));
 	}
 
+// rspBlitT(0, pimSrc, pimDst, 0, 0, x, y, w, h, prcClip) (patch 22): si la
+// zona tiene trabajos en vuelo y el origen es BMP8, como trabajo de SPU (el
+// OPAQUE del alfa es justo el blit con 0 transparente) detras de ellos; si
+// no, en la PPU sin esperar a nadie.
+static void Ps3SpuBlitT(RImage* pimSrc, RImage* pimDst, int16_t sDstX, int16_t sDstY, RRect* prcClip)
+	{
+	int16_t sSrcX = 0, sSrcY = 0, sDstW = pimSrc->m_sWidth, sDstH = pimSrc->m_sHeight;
+	int16_t sOrgX = sDstX, sOrgY = sDstY;
+	if (rspSimpleClip(sSrcX, sSrcY, sDstX, sDstY, sDstW, sDstH,
+		prcClip->sX, prcClip->sY, prcClip->sW, prcClip->sH) == -1)
+		return;
+	if (!PS3_Spu3D_Busy(sDstX, sDstY, sDstW, sDstH)
+		|| pimSrc->m_type != RImage::BMP8 || pimSrc->m_pData == NULL)
+		{
+		uint64_t u64Wait = PS3_ProfNow();
+		if (PS3_Spu3D_WaitRect(sDstX, sDstY, sDstW, sDstH))
+			PS3_ProfAdd(PS3_PROF_WAIT1, u64Wait);
+		rspBlitT(0, pimSrc, pimDst, 0, 0, sOrgX, sOrgY,
+			pimSrc->m_sWidth, pimSrc->m_sHeight, prcClip, NULL);
+		return;
+		}
+	Spu3dJob job;
+	memset(&job, 0, sizeof(job));
+	job.flags		= SPU3D_F_ALPHA | SPU3D_F_OPAQUE;
+	job.sopEa		= PS3_EA(pimSrc->m_pData);
+	job.numPts		= (uint32_t)pimSrc->m_lPitch;
+	job.dstEa		= PS3_EA(pimDst->m_pData);
+	job.dstPitch	= (uint32_t)pimDst->m_lPitch;
+	job.sx			= sSrcX;
+	job.sy			= sSrcY;
+	job.bx			= sDstX;
+	job.by			= sDstY;
+	job.bw			= sDstW;
+	job.bh			= sDstH;
+	PS3_Spu3D_Submit(&job, sDstX, sDstY, sDstW, sDstH);
+	}
+
+// Si el sprite 2D se encola en los SPU (o lo saltea esta franja) y por eso no
+// hay que esperar antes (patch 22: antes cada fuego esperaba al anterior).
+// El alfa lo hace entero la franja 1; lo que vuelve a la PPU espera ahi.
+static bool Ps3SpriteToSpu(CSprite2* ps2, int16_t sPs3Band)
+	{
+	if (!ms_iPs3SpuAlpha)
+		return false;
+	if (g_GameSettings.m_sAlphaBlend != FALSE
+		&& (ps2->m_pimAlpha != NULL || ps2->m_sAlphaLevel < 255))
+		return true;
+	return sPs3Band != 2 && ps2->m_pImage != NULL && ps2->m_pImage->m_type != RImage::FSPR8;
+	}
+
 static void Ps3SplitEnd(CScene* pscene)
 	{
 	__asm__ volatile("lwsync" ::: "memory");
@@ -2004,6 +2054,14 @@ void CScene::Render2D(		// Returns nothing.
 				}
 			else
 				{
+#ifdef PLATFORM_PS3
+				// En la franja 1, si cae sobre algo que un SPU todavia dibuja, a
+				// la cola de ese SPU en vez de esperarlo (patch 22).
+				if (sPs3Band != 2 && ms_iPs3SpuAlpha)
+					Ps3SpuBlitT(ps2Cur->m_pImage, pimDst,
+						ps2Cur->m_sX2 + sDstX, ps2Cur->m_sY2 + sDstY, prcDstClip);
+				else
+#endif
 				// Non-alpha BLiT
 				rspBlitT(
 					0,										// Src.
@@ -2073,12 +2131,14 @@ void CScene::Render(			// Returns nothing.
 		// ****END TEMP****
 #ifdef PLATFORM_PS3
 					uint64_t u64Ps3Prof = PS3_ProfNow();
-					if (PS3_Spu3D_Active())
+					if (PS3_Spu3D_Active() && !Ps3SpriteToSpu((CSprite2*)pSprite, sPs3Band))
 						{
 						// Que no pise (ni lea) un personaje que el SPU todavia esta
 						// dibujando. La franja 2 mira solo su mitad; la 1, todo (el
 						// rayo X lo dibuja entero).
 						CSprite2* ps2Ps3 = (CSprite2*)pSprite;
+						uint64_t u64Ps3Wait = PS3_ProfNow();
+						int iPs3Waited;
 						int16_t sPs3X = ps2Ps3->m_sX2 + sDstX, sPs3Y = ps2Ps3->m_sY2 + sDstY;
 						int16_t sPs3W = ps2Ps3->m_pImage->m_sWidth, sPs3H = ps2Ps3->m_pImage->m_sHeight;
 						if (ps2Ps3->m_pimAlpha != NULL)
@@ -2089,11 +2149,13 @@ void CScene::Render(			// Returns nothing.
 						if (sPs3Band == 2)
 							{
 							RRect rcPs3(sPs3X, sPs3Y, sPs3W, sPs3H);
-							if (rcPs3.ClipTo(&ms_arcPs3Band[1]) != -1)
-								PS3_Spu3D_WaitRect(rcPs3.sX, rcPs3.sY, rcPs3.sW, rcPs3.sH);
+							iPs3Waited = rcPs3.ClipTo(&ms_arcPs3Band[1]) != -1
+								&& PS3_Spu3D_WaitRect(rcPs3.sX, rcPs3.sY, rcPs3.sW, rcPs3.sH);
 							}
 						else
-							PS3_Spu3D_WaitRect(sPs3X, sPs3Y, sPs3W, sPs3H);
+							iPs3Waited = PS3_Spu3D_WaitRect(sPs3X, sPs3Y, sPs3W, sPs3H);
+						if (iPs3Waited)
+							PS3_ProfAdd(sPs3Band == 2 ? PS3_PROF_WAIT2 : PS3_PROF_WAIT1, u64Ps3Wait);
 						}
 #endif
 					Render2D(					// Returns nothing.

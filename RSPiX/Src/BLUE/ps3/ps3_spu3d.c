@@ -377,18 +377,39 @@ ZoneMark(int x0, int y0, int x1, int y1, void* arg)
 	Mark(x0, y0, x1, y1, m->k, m->v);
 }
 
-void
+int
 PS3_Spu3D_WaitRect(int x, int y, int w, int h)
 {
-	uint32_t need[SPU3D_NSPU];
-	int k;
+	uint32_t need[SPU3D_NSPU], done[SPU3D_NSPU];
+	int k, waited = 0;
 	if (!s_active || w <= 0 || h <= 0)
-		return;
+		return 0;
 	for (k = 0; k < s_n; k++)
-		need[k] = Done(k);
+		need[k] = done[k] = Done(k);
 	Need(x, y, x + w, y + h, need);
 	for (k = 0; k < s_n && s_active; k++)
-		WaitSpu(k, need[k]);
+		if ((int32_t)(need[k] - done[k]) > 0)
+		{
+			WaitSpu(k, need[k]);
+			waited = 1;
+		}
+	return waited;
+}
+
+int
+PS3_Spu3D_Busy(int x, int y, int w, int h)
+{
+	uint32_t need[SPU3D_NSPU], done[SPU3D_NSPU];
+	int k;
+	if (!s_active || w <= 0 || h <= 0)
+		return 0;
+	for (k = 0; k < s_n; k++)
+		need[k] = done[k] = Done(k);
+	Zone(x, y, w, h, ZoneNeed, need);
+	for (k = 0; k < s_n; k++)
+		if ((int32_t)(need[k] - done[k]) > 0)
+			return 1;
+	return 0;
 }
 
 void

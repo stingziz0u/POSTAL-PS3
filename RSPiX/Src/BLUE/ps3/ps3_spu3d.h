@@ -26,7 +26,10 @@ void PS3_Spu3D_End(void);
 int  PS3_Spu3D_Active(void);
 
 /* Antes de tocar [x, x + w) x [y, y + h) de la pantalla. */
-void PS3_Spu3D_WaitRect(int x, int y, int w, int h);
+/* Devuelve 1 si tuvo que esperar a algun SPU. */
+int  PS3_Spu3D_WaitRect(int x, int y, int w, int h);
+/* 1 si hay trabajos en vuelo que tocan esa zona (patch 22). */
+int  PS3_Spu3D_Busy(int x, int y, int w, int h);
 void PS3_Spu3D_WaitAll(void);
 
 /* La tabla de luz de un RAlpha (256 filas sueltas) en una copia contigua.

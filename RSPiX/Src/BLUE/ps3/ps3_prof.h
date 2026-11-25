@@ -27,6 +27,8 @@ enum
 	PS3_PROF_SPUWAIT,	/* la escena esperando a los SPU del 3D (patch 16) */
 	PS3_PROF_BAND,		/* el segundo hilo dibujando su franja del 2D (patch 17) */
 	PS3_PROF_BANDWAIT,	/* el hilo del juego esperando que termine la franja */
+	PS3_PROF_WAIT1,		/* el hilo del juego esperando a un SPU antes de un sprite 2D (patch 22) */
+	PS3_PROF_WAIT2,		/* lo mismo, el segundo hilo */
 	PS3_PROF_COUNT
 };
 

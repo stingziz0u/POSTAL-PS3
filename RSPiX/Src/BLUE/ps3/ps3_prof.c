@@ -83,6 +83,14 @@ void PS3_ProfFrame(void)
 					iSpus, (unsigned)(u32Jobs / ms_u32Frames), uBusy / 10, uBusy % 10,
 					uWait / 10, uWait % 10, u32Skipped ? " (hay triangulos salteados)" : "");
 				{
+					unsigned uW1 = PerFrame(PS3_PROF_WAIT1, dTicksPerMs);
+					unsigned uW2 = PerFrame(PS3_PROF_WAIT2, dTicksPerMs);
+					ps3_logf("[perf] sprites 2D que esperaron a un SPU: hilo del juego %u por frame (%u.%u ms), "
+						"segundo hilo %u por frame (%u.%u ms)",
+						(unsigned)(g_au32Ps3ProfN[PS3_PROF_WAIT1] / ms_u32Frames), uW1 / 10, uW1 % 10,
+						(unsigned)(g_au32Ps3ProfN[PS3_PROF_WAIT2] / ms_u32Frames), uW2 / 10, uW2 % 10);
+				}
+				{
 					uint32_t u32N3, u32NA;
 					uint64_t u64B3, u64BA;
 					double dTicksPerUs = dTicksPerMs / 1000.0;
