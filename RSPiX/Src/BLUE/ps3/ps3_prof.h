@@ -21,9 +21,10 @@ enum
 	PS3_PROF_SCENE,		/* CScene::Render: todo el dibujo de la escena */
 	PS3_PROF_2D,		/* sprites 2D (el barrio incluido) */
 	PS3_PROF_ALPHA,		/* de esos, los blits con alfa y el rayo X */
-	PS3_PROF_3D,		/* personajes 3D: transformar, rasterizar, copiar */
+	PS3_PROF_3D,		/* personajes 3D: en la PPU, o armar el trabajo del SPU */
 	PS3_PROF_PRESENT,	/* rspPresentFrame: el cuadro a la RSX */
 	PS3_PROF_AUDIO,		/* la mezcla, en el hilo de audio */
+	PS3_PROF_SPUWAIT,	/* la escena esperando a los SPU del 3D (patch 16) */
 	PS3_PROF_COUNT
 };
 

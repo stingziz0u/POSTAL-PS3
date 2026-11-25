@@ -35,6 +35,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <string.h>
+#include <stdlib.h>
+#include <malloc.h>
 #include <math.h>
 
 #include "Blue.h"
@@ -44,6 +46,7 @@
 #include "ps3_log.h"
 #include "ps3_debug.h"
 #include "ps3_prof.h"
+#include "ps3_spu3d.h"
 
 //////////////////////////////////////////////////////////////////////////////
 // Module specific macros.
@@ -447,16 +450,20 @@ extern int16_t rspSetVideoMode(	// Returns 0 if successfull, non-zero otherwise
 	if (PalettedTexturePointer != NULL
 		&& (FramebufferWidth != sWidth || FramebufferHeight != sHeight))
 		{
-		delete [] PalettedTexturePointer;
+		PS3_Spu3D_SetVideoBuffer(NULL);
+		free(PalettedTexturePointer);
 		PalettedTexturePointer = NULL;
 		}
 
 	FramebufferWidth = sWidth;
 	FramebufferHeight = sHeight;
 
+	// Alineado a 128 y con 256 bytes de mas al final: los SPU del 3D leen y
+	// escriben la pantalla por lineas alineadas a 16 (patch 16).
 	if (PalettedTexturePointer == NULL)
-		PalettedTexturePointer = new U8[FramebufferWidth * FramebufferHeight];
-	memset(PalettedTexturePointer, 0, FramebufferWidth * FramebufferHeight);
+		PalettedTexturePointer = (U8*)memalign(128, FramebufferWidth * FramebufferHeight + 256);
+	memset(PalettedTexturePointer, 0, FramebufferWidth * FramebufferHeight + 256);
+	PS3_Spu3D_SetVideoBuffer(PalettedTexturePointer);
 
 	// Pixeles cuadrados: 640x480 se ve 4:3 y 854x480 16:9, centrado dentro
 	// del area segura de la TV. Overscan, estirar y filtro vienen de

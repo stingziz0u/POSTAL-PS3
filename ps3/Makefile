@@ -174,15 +174,21 @@ PS3_C_SRCS := \
 	RSPiX/Src/BLUE/ps3/ps3_debug.c
 
 # ps3_gpu.c va aparte: -O1 -fno-inline (los stubs de syscall de PSL1GHT no
-# sobreviven al inlining agresivo, 4.2).
-PS3_GPU_SRCS := RSPiX/Src/BLUE/ps3/ps3_gpu.c
+# sobreviven al inlining agresivo, 4.2). ps3_spu3d.c tambien llama a lv2.
+PS3_GPU_SRCS := RSPiX/Src/BLUE/ps3/ps3_gpu.c RSPiX/Src/BLUE/ps3/ps3_spu3d.c
 
 ENGINE_OBJS := $(addprefix $(OBJDIR)/,$(GAME_SRCS:.cpp=.o) $(RSPIX_SRCS:.cpp=.o) $(WISHPIX_SRCS:.cpp=.o))
 PS3_CXX_OBJS := $(addprefix $(OBJDIR)/,$(PS3_CXX_SRCS:.cpp=.o))
 PS3_C_OBJS   := $(addprefix $(OBJDIR)/,$(PS3_C_SRCS:.c=.o))
 PS3_OBJS    := $(PS3_CXX_OBJS) $(PS3_C_OBJS)
 GPU_OBJS    := $(addprefix $(OBJDIR)/,$(PS3_GPU_SRCS:.c=.o))
-OBJS        := $(ENGINE_OBJS) $(PS3_OBJS) $(GPU_OBJS)
+# El programa del SPU de los personajes 3D (ps3/spu/spu3d.c, patch 16),
+# con spu-gcc, dentro del EBOOT como el simbolo spu3d_elf (ps3_spu3d.c).
+SPU_CC      := $(PS3DEV)/spu/bin/spu-gcc
+SPU3D_ELF   := $(OBJDIR)/spu/spu3d.elf
+SPU3D_OBJ   := $(OBJDIR)/spu/spu3d_elf.o
+
+OBJS        := $(ENGINE_OBJS) $(PS3_OBJS) $(GPU_OBJS) $(SPU3D_OBJ)
 
 #----------------------------------------------------------------------------
 # Flags
@@ -290,6 +296,15 @@ $(GPU_OBJS): $(OBJDIR)/%.o: $(ROOT)/%.c
 	@echo "[gpu] $*.c"
 	@$(CC) $(GPU_CFLAGS) -c $< -o $@
 
+$(SPU3D_ELF): $(CURDIR)/spu/spu3d.c $(CURDIR)/spu/spu3d.h $(CURDIR)/spu/spu3d_raster.h
+	@mkdir -p $(dir $@)
+	@echo "[spu] ps3/spu/spu3d.c"
+	@$(SPU_CC) -O2 -Wall -fwrapv -mdual-nops -I$(PSL1GHT)/spu/include $< -L$(PSL1GHT)/spu/lib -lsputhread -o $@
+
+$(SPU3D_OBJ): $(SPU3D_ELF)
+	@printf '\t.section .rodata\n\t.align 7\n\t.global spu3d_elf\nspu3d_elf:\n\t.incbin "%s"\n\t.global spu3d_elf_end\nspu3d_elf_end:\n' '$<' > $(@:.o=.S)
+	@$(AS) $(@:.o=.S) -o $@
+
 # El patch level va en la primera linea del log: recompilar ps3_log.o
 # cuando cambia (si no, el log mostraria el patch anterior).
 $(OBJDIR)/RSPiX/Src/BLUE/ps3/ps3_log.o: $(CURDIR)/PATCHLEVEL
@@ -311,11 +326,14 @@ check-toc:
 #
 # pkgfiles/ replica el PKG (no su USRDIR): ppu_rules hace
 #   cp -rf $(PKGFILES)/* $(BUILDDIR)/pkg/
-# El PKG trae POSTAL.INI (la configuracion para la PS3) y la carpeta res/
-# vacia, que es lo unico que el usuario llena por FTP con sus datos.
+# El PKG trae POSTAL.DEF (la configuracion de fabrica para la PS3) y las
+# carpetas res/ y title/ vacias, lo unico que el usuario llena por FTP. No
+# trae POSTAL.INI: asi una actualizacion no pisa la configuracion del
+# usuario; el juego copia POSTAL.DEF si no hay POSTAL.INI (Bmain.cpp).
 #----------------------------------------------------------------------------
 $(PKGFILES)/USRDIR/VERSION.TXT: $(CURDIR)/PATCHLEVEL
 	@mkdir -p $(PKGFILES)/USRDIR/res $(PKGFILES)/USRDIR/title
+	@rm -f $(PKGFILES)/USRDIR/POSTAL.INI $(CURDIR)/build/pkg/USRDIR/POSTAL.INI $(CURDIR)/build-test/pkg/USRDIR/POSTAL.INI
 	@echo "Postal-PS3 patch $(PATCHLEVEL) -- `date +%Y-%m-%d\ %H:%M`" > $@
 
 $(ICON0):

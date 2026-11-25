@@ -322,6 +322,8 @@
 #include "scene.h"
 #ifdef PLATFORM_PS3
 #include "ps3_prof.h"
+#include "ps3_spu3d.h"
+#include "ps3_log.h"
 #endif
 #include "game.h"
 #include "alphablitforpostal.h"
@@ -596,6 +598,180 @@ CScene::Render3D(
 		prcDstClip);			// Dst clip rect.
 	}
 
+#ifdef PLATFORM_PS3
+////////////////////////////////////////////////////////////////////////////////
+// PS3 (patch 16): los personajes 3D en los SPU (ps3_spu3d.c, ps3/spu/spu3d.c).
+// Render3D arma un trabajo con lo mismo que usarian RPipeLine::Transform,
+// m_pZB->Clear(), RPipeLine::Render y el rspBlitT del buffer de recorte.
+////////////////////////////////////////////////////////////////////////////////
+#define PS3_EA(p)	((uint32_t)(uintptr_t)(p))
+
+static bool Ps3Spu3dFits(RPipeLine& pipe, CSprite3* ps3)
+	{
+	if (!PS3_Spu3D_Active() || pipe.m_pZB == NULL || pipe.m_pimClipBuf == NULL)
+		return false;
+
+	if (pipe.m_pZB->m_sW > SPU3D_MAX_Z || pipe.m_pZB->m_sH > SPU3D_MAX_Z
+		|| pipe.m_pimClipBuf->m_sWidth != pipe.m_pZB->m_sW
+		|| pipe.m_pimClipBuf->m_sHeight != pipe.m_pZB->m_sH)
+		{
+		static int16_t sLogged = 0;
+		if (sLogged != pipe.m_pZB->m_sW)
+			{
+			sLogged = pipe.m_pZB->m_sW;
+			ps3_logf("[spu3d] Z buffer de %dx%d (maximo %d): el 3D de este barrio va en la PPU",
+				pipe.m_pZB->m_sW, pipe.m_pZB->m_sH, SPU3D_MAX_Z);
+			}
+		return false;
+		}
+
+	if (ps3->m_psop->m_lNum <= 0 || ps3->m_psop->m_lNum > SPU3D_MAX_PTS)
+		{
+		static int16_t sLogged = 0;
+		if (sLogged < 5)
+			{
+			sLogged++;
+			ps3_logf("[spu3d] mar de %ld puntos (maximo %d): ese sprite va en la PPU",
+				(long)ps3->m_psop->m_lNum, SPU3D_MAX_PTS);
+			}
+		return false;
+		}
+
+	return true;
+	}
+
+static void Ps3Spu3dSubmit(
+	RPipeLine&	pipe,
+	CSprite3*	ps3,
+	RTransform&	transObj,		// *ptransRender
+	RImage*		pimDst,
+	bool			bClearZ,			// sin padre: Z buffer nuevo
+	bool			bDraw,			// entra en el Z buffer
+	bool			bIndirect,		// a m_pimClipBuf y despues rspBlitT
+	int16_t		sRenderX,
+	int16_t		sRenderY,
+	int16_t		sRenderOffX,
+	int16_t		sRenderOffY,
+	int16_t		sLightOffset,
+	RAlpha*		plight,
+	int16_t		sBlitX,
+	int16_t		sBlitY,
+	int16_t		sRadius,
+	int16_t		sDiameter,
+	RRect*		prcDstClip)
+	{
+	Spu3dJob job;
+	memset(&job, 0, sizeof(job));
+
+	int16_t	sX = 0, sY = 0, sW = 0, sH = 0;	// zona de pantalla que escribe
+
+	job.flags	= (bClearZ ? SPU3D_F_CLEARZ : 0);
+	job.zw		= pipe.m_pZB->m_sW;
+	job.zh		= pipe.m_pZB->m_sH;
+
+	if (bDraw)
+		{
+		// RPipeLine::Transform
+		RTransform tFull;
+		tFull.Make1();
+		tFull.Mul(pipe.m_tView.T, transObj.T);
+		tFull.PreMulBy(pipe.m_tScreen.T);
+		for (int16_t i = 0; i < 12; i++)
+			job.m[i] = tFull.T[i];
+
+		job.flags	|= SPU3D_F_DRAW;
+		job.sopEa	= PS3_EA(ps3->m_psop->m_pArray);
+		job.numPts	= (uint32_t)ps3->m_psop->m_lNum;
+		job.meshEa	= PS3_EA(ps3->m_pmesh->m_pArray);
+		job.numTris	= ps3->m_pmesh->m_sNum > 0 ? (uint32_t)ps3->m_pmesh->m_sNum : 0;
+		job.texEa	= PS3_EA(ps3->m_ptex->m_pIndices);
+		job.numTex	= (ps3->m_ptex->m_pIndices != NULL && ps3->m_ptex->m_sNum > 0) ? (uint32_t)ps3->m_ptex->m_sNum : 0;
+
+		if (g_GameSettings.m_s3dFog != FALSE)
+			{
+			if (PS3_Spu3D_Light(plight->m_pAlphas, plight->m_sAlphaDepth, &job.lightEa, &job.lightId) != 0)
+				return;	// sin memoria para la tabla: no se dibuja
+			job.flags |= SPU3D_F_FOG;
+			}
+
+		job.fogOffset	= sLightOffset;
+		job.offX			= sRenderOffX;
+		job.offY			= sRenderOffY;
+		job.rx			= sRenderX;
+		job.ry			= sRenderY;
+		job.dstEa		= PS3_EA(pimDst->m_pData);
+		job.dstPitch	= (uint32_t)pimDst->m_lPitch;
+
+		if (bIndirect == false)
+			{
+			// La esfera (con margen), dentro del Z buffer, del recorte y de la imagen.
+			int32_t x0 = sBlitX - 4, y0 = sBlitY - 4;
+			int32_t x1 = sBlitX + sDiameter + 4, y1 = sBlitY + sDiameter + 4;
+			if (x0 < sRenderX) x0 = sRenderX;
+			if (y0 < sRenderY) y0 = sRenderY;
+			if (x1 > sRenderX + job.zw) x1 = sRenderX + job.zw;
+			if (y1 > sRenderY + job.zh) y1 = sRenderY + job.zh;
+			if (x0 < prcDstClip->sX) x0 = prcDstClip->sX;
+			if (y0 < prcDstClip->sY) y0 = prcDstClip->sY;
+			if (x1 > prcDstClip->sX + prcDstClip->sW) x1 = prcDstClip->sX + prcDstClip->sW;
+			if (y1 > prcDstClip->sY + prcDstClip->sH) y1 = prcDstClip->sY + prcDstClip->sH;
+			if (x0 < 0) x0 = 0;
+			if (y0 < 0) y0 = 0;
+			if (x1 > pimDst->m_sWidth) x1 = pimDst->m_sWidth;
+			if (y1 > pimDst->m_sHeight) y1 = pimDst->m_sHeight;
+			if (x1 < x0) x1 = x0;
+			if (y1 < y0) y1 = y0;
+			job.x0 = (int16_t)x0;
+			job.y0 = (int16_t)y0;
+			job.x1 = (int16_t)x1;
+			job.y1 = (int16_t)y1;
+			sX = job.x0;
+			sY = job.y0;
+			sW = job.x1 - job.x0;
+			sH = job.y1 - job.y0;
+			}
+		else
+			{
+			job.flags |= SPU3D_F_INDIRECT;
+			// rspBlitT(0, m_pimClipBuf, pimDst, ...) con su recorte (prDst).
+			int16_t sSrcX	= pipe.m_sCenX - sRadius + sRenderOffX;
+			int16_t sSrcY	= pipe.m_sCenY - sRadius + sRenderOffY;
+			int16_t sDstX	= sBlitX;
+			int16_t sDstY	= sBlitY;
+			int16_t sBW		= pipe.m_sW;
+			int16_t sBH		= pipe.m_sH;
+			int16_t sClip;
+			const RRect* prDst = prcDstClip;
+			sClip = prDst->sX - sDstX;
+			if (sClip > 0) { sBW -= sClip; sSrcX += sClip; sDstX = prDst->sX; }
+			sClip = prDst->sY - sDstY;
+			if (sClip > 0) { sBH -= sClip; sSrcY += sClip; sDstY = prDst->sY; }
+			sClip = sDstX + sBW - prDst->sX - prDst->sW;
+			if (sClip > 0) { sBW -= sClip; }
+			sClip = sDstY + sBH - prDst->sY - prDst->sH;
+			if (sClip > 0) { sBH -= sClip; }
+			if (sBW > 0 && sBH > 0
+				&& sDstX >= 0 && sDstY >= 0
+				&& sDstX + sBW <= pimDst->m_sWidth && sDstY + sBH <= pimDst->m_sHeight)
+				{
+				job.sx = sSrcX;
+				job.sy = sSrcY;
+				job.bx = sDstX;
+				job.by = sDstY;
+				job.bw = sBW;
+				job.bh = sBH;
+				sX = sDstX;
+				sY = sDstY;
+				sW = sBW;
+				sH = sBH;
+				}
+			}
+		}
+
+	PS3_Spu3D_Submit(&job, sX, sY, sW, sH);
+	}
+#endif	// PLATFORM_PS3
+
 ////////////////////////////////////////////////////////////////////////////////
 // Render a 3D sprite.
 //
@@ -754,6 +930,14 @@ if (g_bSceneDontBlit == false)
 	// If on screen at all . . .
 	if (sClipLeft < sDiameter && sClipTop < sDiameter && sClipRight < sDiameter && sClipBottom < sDiameter)
 		{
+#ifdef PLATFORM_PS3
+		// En los SPU, Transform y Clear los hace el trabajo (ver abajo).
+		const bool bPs3Spu = Ps3Spu3dFits(m_pipeline, ps3Cur);
+		if (bPs3Spu == false)
+			{
+			// En la PPU con la escena en los SPU: nada en vuelo.
+			PS3_Spu3D_WaitAll();
+#endif
 		// Transform pts through *ptransRender, view, and finally screen transforms.
 		m_pipeline.Transform(
 			ps3Cur->m_psop,		// Sea of 3D points to form
@@ -766,6 +950,9 @@ if (g_bSceneDontBlit == false)
 			// Clear Z buffer for new 3D tree.
 			m_pipeline.m_pZB->Clear();
 			}
+#ifdef PLATFORM_PS3
+			}
+#endif
 
 		// Determine destination for sprite on screen.
 		// Get upper left hand corner by subtracting the radius from the screen center of points.
@@ -873,6 +1060,18 @@ if (g_bSceneDontBlit == false)
 			&&	m_pipeline.m_sCenY - sRadius >= -sRenderOffY
 			&&	m_pipeline.m_sCenY + sRadius < SCREEN_DIAMETER_FOR_3D - sRenderOffY)
 			{
+#ifdef PLATFORM_PS3
+			if (bPs3Spu)
+				{
+				Ps3Spu3dSubmit(m_pipeline, ps3Cur, *ptransRender, pimDst,
+					ps3Cur->m_psprParent == NULL, true, bIndirectRender,
+					sRenderX, sRenderY, sRenderOffX, sRenderOffY,
+					sLightOffset, plight,
+					sBlitX, sBlitY, sRadius, sDiameter, prcDstClip);
+				}
+			else
+				{
+#endif
 			// If fog enabled . . .
 			if (g_GameSettings.m_s3dFog != FALSE)
 				{
@@ -926,6 +1125,9 @@ if (g_bSceneDontBlit == false)
 				{
 				// Already in pimDst.
 				}
+#ifdef PLATFORM_PS3
+				}
+#endif
 #if 0	// Set to 1 to see origin target, center of points X, 
 		// rect for bounding cube, and rect for clip image.
 			// Draw bounds.
@@ -993,6 +1195,14 @@ if (g_bSceneDontBlit == false)
 			}
 		else
 			{
+#ifdef PLATFORM_PS3
+			// No entra en el Z buffer: no se dibuja, pero el Z se limpia igual.
+			if (bPs3Spu && ps3Cur->m_psprParent == NULL)
+				{
+				Ps3Spu3dSubmit(m_pipeline, ps3Cur, *ptransRender, pimDst,
+					true, false, false, 0, 0, 0, 0, 0, plight, 0, 0, 0, 0, prcDstClip);
+				}
+#endif
 			char	szMsg[1024];
 			if (ps3Cur->m_pthing)
 				{
@@ -1516,6 +1726,18 @@ void CScene::Render(			// Returns nothing.
 		// ****END TEMP****
 #ifdef PLATFORM_PS3
 					uint64_t u64Ps3Prof = PS3_ProfNow();
+					if (PS3_Spu3D_Active())
+						{
+						// Que no pise (ni lea) un personaje que el SPU todavia esta dibujando.
+						CSprite2* ps2Ps3 = (CSprite2*)pSprite;
+						int16_t sPs3W = ps2Ps3->m_pImage->m_sWidth, sPs3H = ps2Ps3->m_pImage->m_sHeight;
+						if (ps2Ps3->m_pimAlpha != NULL)
+							{
+							if (ps2Ps3->m_pimAlpha->m_sWidth > sPs3W) sPs3W = ps2Ps3->m_pimAlpha->m_sWidth;
+							if (ps2Ps3->m_pimAlpha->m_sHeight > sPs3H) sPs3H = ps2Ps3->m_pimAlpha->m_sHeight;
+							}
+						PS3_Spu3D_WaitRect(ps2Ps3->m_sX2 + sDstX, ps2Ps3->m_sY2 + sDstY, sPs3W, sPs3H);
+						}
 #endif
 					Render2D(					// Returns nothing.
 						pimDst,					// Destination image.
@@ -1560,6 +1782,17 @@ void CScene::Render(			// Returns nothing.
 		if (g_bSceneDontBlit == false)
 		{
 		// ****END TEMP****
+#ifdef PLATFORM_PS3
+					if (PS3_Spu3D_Active())
+						{
+						CSpriteLine2d* psl2Ps3 = (CSpriteLine2d*)pSprite;
+						int16_t sPs3X0 = MIN(psl2Ps3->m_sX2, psl2Ps3->m_sX2End) + sDstX;
+						int16_t sPs3Y0 = MIN(psl2Ps3->m_sY2, psl2Ps3->m_sY2End) + sDstY;
+						int16_t sPs3X1 = MAX(psl2Ps3->m_sX2, psl2Ps3->m_sX2End) + sDstX + 1;
+						int16_t sPs3Y1 = MAX(psl2Ps3->m_sY2, psl2Ps3->m_sY2End) + sDstY + 1;
+						PS3_Spu3D_WaitRect(sPs3X0, sPs3Y0, sPs3X1 - sPs3X0, sPs3Y1 - sPs3Y0);
+						}
+#endif
 					Line2D(								// Returns nothing.
 						pimDst,							// Destination image.
 						sDstX,							// Destination 2D x coord.
@@ -1580,6 +1813,9 @@ void CScene::Render(			// Returns nothing.
 		if (g_bSceneDontBlit == false)
 		{
 		// ****END TEMP****
+#ifdef PLATFORM_PS3
+					PS3_Spu3D_WaitAll();
+#endif
 					RenderCylinder3D(						// Returns nothing.
 						pimDst,								// Destination image.
 						sDstX,								// Destination 2D x coord.
@@ -1614,6 +1850,9 @@ void CScene::Render(			// Returns nothing.
 
 				if (sW > 0 && sH > 0)
 					{
+#ifdef PLATFORM_PS3
+					PS3_Spu3D_WaitAll();
+#endif
 					ms_print.SetColumn(
 						sX, 
 						sY,
@@ -1681,6 +1920,11 @@ void CScene::Render(
 
 	CSprite*	psprXRayee	= NULL;	// XRayee when not NULL.
 
+#ifdef PLATFORM_PS3
+	// Los personajes 3D a los SPU, si es la pantalla (patch 16).
+	PS3_Spu3D_Begin(pimDst->m_pData, pimDst->m_sWidth, pimDst->m_sHeight, pimDst->m_lPitch);
+#endif
+
 	// Go through all the layers, back to front
 	for (int16_t sLayer = 0; sLayer < m_sNumLayers; sLayer++)
 		{
@@ -1728,6 +1972,8 @@ void CScene::Render(
 			}
 		}
 #ifdef PLATFORM_PS3
+	// Nada en vuelo al salir: despues viene el HUD y la presentacion.
+	PS3_Spu3D_End();
 	PS3_ProfAdd(PS3_PROF_SCENE, u64Ps3Prof);
 #endif
 	}
@@ -1764,6 +2010,11 @@ void CScene::SetupPipeline(						// Returns nothing.
 
 	// Strap onto the old methods:
 	m_dScale3d = dScale3d;
+
+#ifdef PLATFORM_PS3
+	// Barrio nuevo: sus tablas de luz pueden caer en la memoria de las viejas.
+	PS3_Spu3D_FlushLights();
+#endif
 
 	// Use the built in adjustment features of the pipeline:
 	if (m_pipeline.Create(1000, SCREEN_DIAMETER_FOR_3D) != 0)

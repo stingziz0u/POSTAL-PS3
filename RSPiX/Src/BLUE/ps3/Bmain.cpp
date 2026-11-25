@@ -53,6 +53,7 @@
 #include "ps3_gpu.h"
 #include "ps3_font.h"
 #include "ps3_debug.h"
+#include "ps3_spu3d.h"
 
 // El loader lee esta seccion del ELF para el stack del hilo primario (3.18).
 SYS_PROCESS_PARAM(1001, 0x100000);
@@ -193,6 +194,43 @@ static void ErrorScreen(const char* const* ppszLines, int iLines)
 		}
 	}
 
+//////////////////////////////////////////////////////////////////////////////
+// La configuracion sobrevive a las actualizaciones (patch 16): el PKG trae
+// POSTAL.DEF (la de fabrica) y no POSTAL.INI, asi que instalar una version
+// nueva no pisa la del usuario. Si no hay POSTAL.INI (primera vez, o se
+// borro para volver a la de fabrica), se copia POSTAL.DEF.
+//////////////////////////////////////////////////////////////////////////////
+static void EnsureIni(void)
+	{
+	struct stat st;
+	if (stat(PS3_USRDIR "/POSTAL.INI", &st) == 0)
+		{
+		ps3_log("[ini] POSTAL.INI del usuario: se conserva");
+		return;
+		}
+
+	FILE* pfIn = fopen(PS3_USRDIR "/POSTAL.DEF", "rb");
+	if (pfIn == NULL)
+		{
+		ps3_log("[ini] no hay POSTAL.INI ni POSTAL.DEF");
+		return;
+		}
+	FILE* pfOut = fopen(PS3_USRDIR "/POSTAL.INI", "wb");
+	if (pfOut == NULL)
+		{
+		fclose(pfIn);
+		ps3_log("[ini] no se pudo crear POSTAL.INI");
+		return;
+		}
+	char acBuf[4096];
+	size_t n;
+	while ((n = fread(acBuf, 1, sizeof(acBuf), pfIn)) > 0)
+		fwrite(acBuf, 1, n, pfOut);
+	fclose(pfOut);
+	fclose(pfIn);
+	ps3_log("[ini] POSTAL.INI nuevo, copiado de POSTAL.DEF (la de fabrica)");
+	}
+
 static int DataPresent(void)
 	{
 	struct stat st;
@@ -238,6 +276,9 @@ int16_t rspInitBlue(void)
 		return -1;
 		}
 
+	// Los personajes 3D en los SPU (patch 16); si no, en la PPU.
+	PS3_Spu3D_Init();
+
 	Time_Init();
 	Disp_Init();
 	Key_Init();
@@ -253,6 +294,7 @@ void rspKillBlue(void)
 	// Orden: primero el hilo de audio (llama al motor), despues el RSX
 	// (3.64: salir sin apagarlo cuelga la consola entera), despues el pad.
 	PS3_Sound_Shutdown();
+	PS3_Spu3D_Shutdown();
 	GPU_Shutdown();
 	PS3_Pad_Shutdown();
 	}
@@ -280,6 +322,7 @@ static void ExitFromXmb(void)
 		g_pfnPS3SaveOnExit();
 
 	PS3_Sound_Shutdown();
+	PS3_Spu3D_Shutdown();
 	GPU_Shutdown();
 	PS3_Pad_Shutdown();
 	ps3_log("[main] fin (XMB)");
@@ -384,6 +427,8 @@ int main(int argc, char** argv)
 		sysProcessExit(0);
 		}
 
+	EnsureIni();
+
 	if (!DataPresent())
 		{
 		static const char* apszLines[] =
@@ -440,6 +485,7 @@ int main(int argc, char** argv)
 	// (error de arranque antes de rspInitBlue), se apaga aca. Todo es
 	// idempotente.
 	PS3_Sound_Shutdown();
+	PS3_Spu3D_Shutdown();
 	GPU_Shutdown();
 	PS3_Pad_Shutdown();
 

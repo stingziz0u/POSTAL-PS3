@@ -1,7 +1,8 @@
 ; POSTAL for PS3 (Postal-PS3)
-; This file is the game's settings. The game rewrites it when you change
-; options. Copy only your "res" folder to the console, not the POSTAL.INI
-; of the PC version (it has Windows settings).
+; Default settings. On first start the game copies this file to POSTAL.INI,
+; which keeps your settings: updates don't overwrite it. Delete POSTAL.INI
+; to go back to these defaults. Copy only your "res" and "title" folders to
+; the console, not the POSTAL.INI of the PC version (it has Windows settings).
 
 [Video]
 DeviceWidth = 640

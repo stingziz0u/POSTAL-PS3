@@ -3,6 +3,7 @@
 #include <string.h>
 #include <sys/systime.h>
 #include "ps3_prof.h"
+#include "ps3_spu3d.h"
 #include "ps3_log.h"
 
 uint64_t g_au64Ps3Prof[PS3_PROF_COUNT];
@@ -59,6 +60,29 @@ void PS3_ProfFrame(void)
 			uScene / 10, uScene % 10, u2D / 10, u2D % 10, uAlpha / 10, uAlpha % 10,
 			u3D / 10, u3D % 10, g_au32Ps3ProfN[PS3_PROF_3D] / ms_u32Frames,
 			uPres / 10, uPres % 10, uRest / 10, uRest % 10, uAudio / 10, uAudio % 10);
+		{
+			uint32_t u32Jobs, u32Skipped;
+			uint64_t u64Busy;
+			int iSpus;
+			PS3_Spu3D_TakeStats(&u32Jobs, &u64Busy, &iSpus, &u32Skipped);
+			if (iSpus > 0)
+			{
+				unsigned uWait = PerFrame(PS3_PROF_SPUWAIT, dTicksPerMs);
+				/* el decrementador del SPU va al timebase */
+				unsigned uBusy = (unsigned)(u64Busy / dTicksPerMs * 1000.0 / dMs / iSpus + 0.5);
+				ps3_logf("[perf] 3D en %d SPU: %u trabajos por frame, SPU ocupados %u.%u%%, "
+					"la escena esperandolos %u.%u ms%s",
+					iSpus, (unsigned)(u32Jobs / ms_u32Frames), uBusy / 10, uBusy % 10,
+					uWait / 10, uWait % 10, u32Skipped ? " (hay triangulos salteados)" : "");
+			}
+		}
+	}
+	else
+	{
+		uint32_t u32Jobs, u32Skipped;
+		uint64_t u64Busy;
+		int iSpus;
+		PS3_Spu3D_TakeStats(&u32Jobs, &u64Busy, &iSpus, &u32Skipped);
 	}
 
 	ms_u64Start = u64Now;
