@@ -117,6 +117,21 @@ static int					ms_iGammaLutReady = 0;
 static int					ms_iHudWidth = 0;		// 0 = sin escalar el HUD
 static int					ms_iHudBarH = 40;
 int							(*g_pfnPS3GameplayView)(void) = NULL;
+// La escena en el RSX (patch 23, ps3gpuscene.cpp): la dibuja antes de la
+// pantalla de 8 bits. El rect de pixeles del juego (sx, sy, sw, sh) se ve en
+// el rect de pantalla (dx, dy, dw, dh). Distinto de 0 si dibujo algo: la
+// pantalla va entonces sin los pixeles del indice clave.
+int							(*g_pfnPS3GpuScene)(int sx, int sy, int sw, int sh,
+									int dx, int dy, int dw, int dh) = NULL;
+
+// El buffer de 8 bits de la pantalla (la escena va al RSX solo si dibuja ahi).
+U8* PS3_Display_Buffer(void);
+
+static void DrawGpuScene(int sx, int sy, int sw, int sh, int dx, int dy, int dw, int dh)
+	{
+	int iDrew = (g_pfnPS3GpuScene != NULL) ? g_pfnPS3GpuScene(sx, sy, sw, sh, dx, dy, dw, dh) : 0;
+	GPU_SetScreenKey(iDrew ? 0 : -1);
+	}
 
 //////////////////////////////////////////////////////////////////////////////
 // Clipping (sin cambios respecto de la version de Unix).
@@ -661,6 +676,7 @@ static void DrawScreen(void)
 
 	if (iH <= 480)
 		{
+		DrawGpuScene(0, 0, iW, iH, 0, 0, iW, iH);
 		GPU_DrawScreen(PalettedTexturePointer, -1, 0, 0, 0, 0);
 		return;
 		}
@@ -670,6 +686,8 @@ static void DrawScreen(void)
 
 	if (bGameplay)
 		{
+		// El juego va 1:1 (las barras del HUD, aparte).
+		DrawGpuScene(0, 0, iW, iH, 0, 0, iW, iH);
 		if (ms_iHudWidth <= 0)
 			{
 			GPU_DrawScreen(PalettedTexturePointer, -1, 0, 0, 0, 0);
@@ -694,8 +712,15 @@ static void DrawScreen(void)
 		int iCw = iW * 480 / iH;
 		ar[0].sx = (iW - iCw) / 2;	ar[0].sy = (iH - 480) / 2;	ar[0].sw = iCw;	ar[0].sh = 480;
 		ar[0].dx = 0;					ar[0].dy = 0;					ar[0].dw = iW;		ar[0].dh = iH;
+		// Con un menu sobre el juego, la escena con el mismo zoom.
+		DrawGpuScene(ar[0].sx, ar[0].sy, ar[0].sw, ar[0].sh, 0, 0, iW, iH);
 		GPU_DrawScreenRegions(PalettedTexturePointer, ar, 1);
 		}
+	}
+
+U8* PS3_Display_Buffer(void)
+	{
+	return PalettedTexturePointer;
 	}
 
 extern void rspPresentFrame(void)

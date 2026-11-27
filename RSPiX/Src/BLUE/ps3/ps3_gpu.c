@@ -38,6 +38,7 @@
  */
 
 #include <malloc.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -126,7 +127,7 @@ static rsxVertexProgram *vp;
 static void *vp_ucode;
 static rsxProgramConst *vp_mvp, *vp_params, *vp_texinfo, *vp_params2;
 
-enum { FP_WORLD, FP_SMOOTH, FP_RGBA, FP_COLOR, FP_PAL, FP_PAL_SMOOTH, FP_COUNT };
+enum { FP_WORLD, FP_SMOOTH, FP_RGBA, FP_COLOR, FP_PAL, FP_PAL_SMOOTH, FP_SPRITE, FP_PAL_KEY, FP_COUNT };
 
 static rsxFragmentProgram *fp[FP_COUNT];
 static u32 fp_offset[FP_COUNT];
@@ -688,7 +689,7 @@ LoadPrograms(void)
 {
 	static const unsigned char *const fp_data[FP_COUNT] = {
 		r3d_fp_world_fpo, r3d_fp_smooth_fpo, r3d_fp_rgba_fpo, r3d_fp_color_fpo,
-		r3d_fp_pal_fpo, r3d_fp_pal_smooth_fpo
+		r3d_fp_pal_fpo, r3d_fp_pal_smooth_fpo, r3d_fp_sprite_fpo, r3d_fp_pal_key_fpo
 	};
 	u32 size;
 	void *ucode;
@@ -1738,6 +1739,21 @@ GPU_DrawTris(const gpu_draw_t *d, const gpu_vert_t *v, int n)
 		TraceDraw(d, v, n, params, texinfo, params2);
 #endif
 	}
+	else if (d->prog == GPU_PROG_SPRITE && d->tex)
+	{
+		/* [Postal] palette indexes and coverage, nearest (an index can't
+		   be filtered by the hardware) */
+		SetFP(FP_SPRITE);
+		BindLut();
+
+		if (st_tex != d->tex)
+		{
+			BindTexture(0, &d->tex->gt, 0);
+			st_tex = d->tex;
+		}
+
+		d->tex->last_frame = frame_no;
+	}
 	else
 	{
 		SetFP(FP_COLOR);
@@ -1780,6 +1796,15 @@ GPU_End3D(void)
 }
 
 static int Screen8(const uint8_t *pixels);
+
+/* [Postal] key index of the 8 bit screen, -1 = none (GPU_SetScreenKey) */
+static int screen_key = -1;
+
+void
+GPU_SetScreenKey(int key)
+{
+	screen_key = (key >= 0 && key < 256) ? key : -1;
+}
 
 /* [Postal] the FPS counter over the 8 bit screen */
 static char ov_text[32];
@@ -2073,6 +2098,18 @@ Screen8(const uint8_t *pixels)
 	SetVec(vp_texinfo, st_texinfo, &st_texinfo_ok, ti);
 
 	SetBlend(GPU_BLEND_NONE);
+
+	if (screen_key >= 0)
+	{
+		/* [Postal] the scene drawn by the RSX shows through the key pixels */
+		float pk[4];
+
+		pk[0] = (float)screen_key;
+		pk[1] = pk[2] = pk[3] = 0.0f;
+		SetVec(vp_params, st_params, &st_params_ok, pk);
+		return FP_PAL_KEY;
+	}
+
 	return filter2d ? FP_PAL_SMOOTH : FP_PAL;
 }
 
@@ -2239,4 +2276,236 @@ GPU_EndFrame(void)
 			prof_draws = prof_verts = 0;
 		}
 	}
+}
+
+/* ================================================================ */
+/* [Postal] the scene's 2D on the RSX (patch 23)                     */
+/* ================================================================ */
+
+/* One texel: A = coverage (or alpha), R = palette index. */
+static inline u32
+Texel8(u8 index, u8 a)
+{
+	return ((u32)a << 24) | ((u32)index << 16);
+}
+
+static void
+WriteTexels(gpu_tex_t *t, int x0, int y0, int w, int h, const uint8_t *index, int pitch,
+		const uint8_t *alpha, int apitch, int key)
+{
+	u32 tpitch = t->swz ? (u32)t->w * 4 : (((u32)t->w * 4 + 63) & ~63u);
+	int x, y;
+
+	if (t->swz)
+	{
+		u32 lw = Log2((u32)t->w), lh = Log2((u32)t->h);
+		u32 *dst = (u32 *)t->data;
+
+		for (y = 0; y < h; y++)
+		{
+			const u8 *s = index + (size_t)y * pitch;
+			const u8 *a = alpha ? alpha + (size_t)y * apitch : NULL;
+
+			for (x = 0; x < w; x++)
+			{
+				u8 cov = a ? a[x] : ((key >= 0 && s[x] == key) ? 0 : 255);
+
+				dst[SwzOffset((u32)(x0 + x), (u32)(y0 + y), lw, lh)] = Texel8(s[x], cov);
+			}
+		}
+
+		/* a swizzled texture is scattered: flush it all */
+		FlushRange(t->data, tpitch * (u32)t->h);
+	}
+	else
+	{
+		for (y = 0; y < h; y++)
+		{
+			const u8 *s = index + (size_t)y * pitch;
+			const u8 *a = alpha ? alpha + (size_t)y * apitch : NULL;
+			u32 *row = (u32 *)((u8 *)t->data + (size_t)(y0 + y) * tpitch) + x0;
+
+			for (x = 0; x < w; x++)
+			{
+				u8 cov = a ? a[x] : ((key >= 0 && s[x] == key) ? 0 : 255);
+
+				row[x] = Texel8(s[x], cov);
+			}
+
+			FlushRange(row, (u32)w * 4);
+		}
+	}
+}
+
+gpu_tex_t *
+GPU_TexCreate8(int w, int h, const uint8_t *index, int pitch, const uint8_t *alpha, int apitch,
+		int key)
+{
+	gpu_tex_t *t;
+	u32 tpitch, bytes;
+	static int warned;
+
+	if (!ready || w <= 0 || h <= 0 || w > 4096 || h > 4096 || !index)
+	{
+		return NULL;
+	}
+
+	t = (gpu_tex_t *)calloc(1, sizeof(*t));
+
+	if (!t)
+	{
+		return NULL;
+	}
+
+	t->w = w;
+	t->h = h;
+	t->swz = ((w & (w - 1)) == 0 && (h & (h - 1)) == 0);
+	tpitch = t->swz ? (u32)w * 4 : (((u32)w * 4 + 63) & ~63u);
+	bytes = tpitch * (u32)h;
+	t->data = VramAlloc(bytes, &t->offset);
+
+	if (!t->data)
+	{
+		if (!warned)
+		{
+			PS3_GPU_Log("[gpu] out of texture memory (%u of %u KB in use)",
+					(unsigned)(vram_used >> 10), (unsigned)(vram_size >> 10));
+			warned = 1;
+		}
+
+		free(t);
+		return NULL;
+	}
+
+	WriteTexels(t, 0, 0, w, h, index, pitch, alpha, apitch, key);
+
+	memset(&t->gt, 0, sizeof(t->gt));
+	t->gt.format = GCM_TEXTURE_FORMAT_A8R8G8B8 |
+		(t->swz ? GCM_TEXTURE_FORMAT_SWZ : GCM_TEXTURE_FORMAT_LIN);
+	t->gt.mipmap = 1;
+	t->gt.dimension = GCM_TEXTURE_DIMS_2D;
+	t->gt.cubemap = GCM_FALSE;
+	t->gt.remap = TEX_REMAP;
+	t->gt.width = (u16)w;
+	t->gt.height = (u16)h;
+	t->gt.depth = 1;
+	t->gt.location = GCM_LOCATION_RSX;
+	t->gt.pitch = t->swz ? 0 : tpitch;
+	t->gt.offset = t->offset;
+
+	return t;
+}
+
+void
+GPU_TexUpdate8(gpu_tex_t *t, int x, int y, int w, int h, const uint8_t *index, int pitch, int key)
+{
+	if (!t || !index)
+	{
+		return;
+	}
+
+	/* clipped to the texture; index points at (x, y) of the image */
+	if (x < 0) { index -= x; w += x; x = 0; }
+	if (y < 0) { index -= (ptrdiff_t)y * pitch; h += y; y = 0; }
+	if (x + w > t->w) w = t->w - x;
+	if (y + h > t->h) h = t->h - y;
+
+	if (w <= 0 || h <= 0)
+	{
+		return;
+	}
+
+	/* the RSX reads textures it caches: invalidated at the next bind */
+	WriteTexels(t, x, y, w, h, index, pitch, NULL, 0, key);
+
+	if (st_tex == t)
+	{
+		st_tex = NULL;
+	}
+}
+
+void
+GPU_Begin2D(int wx, int wy, int ww, int wh, float sx, float sy, float sw, float sh)
+{
+	float m[16];
+	float kx, ky;
+
+	if (!ready || !in_frame || ww <= 0 || wh <= 0 || sw <= 0.0f || sh <= 0.0f)
+	{
+		return;
+	}
+
+	kx = pic_w / scr_w;
+	ky = pic_h / scr_h;
+	SetViewportRect(pic_x + wx * kx, pic_y + wy * ky, ww * kx, wh * ky);
+
+	/* engine pixels of the source rect -> the window (clip -1..1, y up) */
+	memset(m, 0, sizeof(m));
+	m[0] = 2.0f / sw;
+	m[3] = -1.0f - 2.0f * sx / sw;
+	m[5] = -2.0f / sh;
+	m[7] = 1.0f + 2.0f * sy / sh;
+	m[10] = 1.0f;
+	m[15] = 1.0f;
+	SetMatrixRaw(m);
+
+	SetDepth(0, 0);
+	SetColorWrite(1);
+	SetStencil(GPU_STENCIL_OFF);
+}
+
+void
+GPU_DrawSprite(gpu_tex_t *t, float x, float y, float w, float h,
+		float u0, float v0, float u1, float v1, uint32_t rgba, int blend)
+{
+	gpu_vert_t v[6];
+	gpu_draw_t d;
+	float iu, iv;
+	int i;
+
+	if (!t || w <= 0.0f || h <= 0.0f)
+	{
+		return;
+	}
+
+	iu = 1.0f / t->w;
+	iv = 1.0f / t->h;
+
+	{
+		const float c[6][4] = {
+			{x, y, u0, v0},
+			{x + w, y, u1, v0},
+			{x + w, y + h, u1, v1},
+			{x, y, u0, v0},
+			{x + w, y + h, u1, v1},
+			{x, y + h, u0, v1},
+		};
+
+		for (i = 0; i < 6; i++)
+		{
+			v[i].x = c[i][0];
+			v[i].y = c[i][1];
+			v[i].z = 0.0f;
+			v[i].w = 1.0f;
+			v[i].u = c[i][2] * iu;
+			v[i].v = c[i][3] * iv;
+			v[i].light = 0.0f;
+			v[i].maxrow = 0.0f;
+			v[i].color = rgba;
+		}
+	}
+
+	memset(&d, 0, sizeof(d));
+	d.tex = t;
+	d.prog = GPU_PROG_SPRITE;
+	d.blend = blend;
+	d.color_write = 1;
+	d.stencil = GPU_STENCIL_OFF;
+	GPU_DrawTris(&d, v, 6);
+}
+
+void
+GPU_End2D(void)
+{
+	GPU_End3D();
 }

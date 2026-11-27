@@ -1,0 +1,18 @@
+/* Postal-PS3 (patch 23): the 8 bit screen as r3d_fp_pal, but the pixels of
+   the key index (params.x, 0..255) are left out: with the scene on the
+   RSX, the view is cleared to that index and only what the game draws
+   over it afterwards (the score, messages, the menus) covers the RSX's
+   picture. */
+#include "r3d_common.cgh"
+
+void main(float2 tc0 : TEXCOORD0, float4 params : TEXCOORD2,
+          uniform sampler2D tex : TEXUNIT0, uniform sampler2D lut : TEXUNIT1,
+          out float4 oColor : COLOR)
+{
+    float index = tex2D(tex, tc0).r;
+
+    if (abs(index * 255.0 - params.x) < 0.5)
+        discard;
+
+    oColor = Lut(lut, index, 0.0);
+}

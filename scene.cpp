@@ -325,6 +325,7 @@
 #include "ps3_spu3d.h"
 #include "ps3_band.h"
 #include "ps3_log.h"
+#include "ps3gpuscene.h"
 #include <vector>
 #include <sys/stat.h>
 #endif
@@ -916,8 +917,35 @@ static void Ps3SplitEnd(CScene* pscene)
 	ms_vPs3Delete.clear();
 	}
 
+// PS3 (patch 23): la escena en el RSX (ps3gpuscene.cpp). Mientras dura esa
+// pasada, Render2D graba sprites en vez de blitear y Render3D dibuja cada
+// personaje en el buffer de recorte, que va como textura.
+static int					ms_iPs3Gpu;
+// Lo que DeadRender3D pinta en el fondo, para actualizar su textura.
+static int					ms_iPs3Dead;
+static RRect				ms_rcPs3Dead;
+
+static void Ps3DeadTouch(int16_t sX, int16_t sY, int16_t sW, int16_t sH)
+	{
+	if (ms_iPs3Dead <= 0 || sW <= 0 || sH <= 0)
+		return;
+	if (ms_rcPs3Dead.sW <= 0)
+		{
+		ms_rcPs3Dead	= RRect(sX, sY, sW, sH);
+		return;
+		}
+	int16_t	x0	= MIN(ms_rcPs3Dead.sX, sX);
+	int16_t	y0	= MIN(ms_rcPs3Dead.sY, sY);
+	int16_t	x1	= MAX((int16_t)(ms_rcPs3Dead.sX + ms_rcPs3Dead.sW), (int16_t)(sX + sW));
+	int16_t	y1	= MAX((int16_t)(ms_rcPs3Dead.sY + ms_rcPs3Dead.sH), (int16_t)(sY + sH));
+	ms_rcPs3Dead	= RRect(x0, y0, x1 - x0, y1 - y0);
+	}
+
 static bool Ps3Spu3dFits(RPipeLine& pipe, CSprite3* ps3)
 	{
+	if (ms_iPs3Gpu)
+		return false;	// en el RSX: el personaje va al buffer de recorte (PPU)
+
 	if (!PS3_Spu3D_Active() || pipe.m_pZB == NULL || pipe.m_pimClipBuf == NULL)
 		return false;
 
@@ -1341,7 +1369,11 @@ if (g_bSceneDontBlit == false)
 			}
 
 		// If only partially on screen . . .
-		if (sClipLeft > 0 || sClipTop > 0 || sClipRight > 0 || sClipBottom > 0)
+		if (sClipLeft > 0 || sClipTop > 0 || sClipRight > 0 || sClipBottom > 0
+#ifdef PLATFORM_PS3
+			|| ms_iPs3Gpu	// en el RSX: siempre al buffer de recorte, que va como textura
+#endif
+			)
 			{
 			ASSERT(m_pipeline.m_pimClipBuf != NULL);
 			// Use clip image.
@@ -1420,8 +1452,31 @@ if (g_bSceneDontBlit == false)
 				}
 
 			// If we rendered into an intermediate buffer b/c of clipping . . .
+#ifdef PLATFORM_PS3
+			if (bIndirectRender == true && ms_iPs3Gpu)
+				{
+				// El personaje, en su lugar entre los sprites (patch 23).
+				int16_t	sPs3SrcX	= m_pipeline.m_sCenX - sRadius + sRenderOffX;
+				int16_t	sPs3SrcY	= m_pipeline.m_sCenY - sRadius + sRenderOffY;
+				int16_t	sPs3W		= m_pipeline.m_sW;
+				int16_t	sPs3H		= m_pipeline.m_sH;
+				RImage*	pimClip	= pimRender;
+				// Dentro del buffer de recorte.
+				if (sPs3SrcX < 0) { sPs3W += sPs3SrcX; sBlitX -= sPs3SrcX; sPs3SrcX = 0; }
+				if (sPs3SrcY < 0) { sPs3H += sPs3SrcY; sBlitY -= sPs3SrcY; sPs3SrcY = 0; }
+				if (sPs3SrcX + sPs3W > pimClip->m_sWidth)  sPs3W = pimClip->m_sWidth - sPs3SrcX;
+				if (sPs3SrcY + sPs3H > pimClip->m_sHeight) sPs3H = pimClip->m_sHeight - sPs3SrcY;
+				Ps3GpuScene_Piece(pimClip->m_pData + sPs3SrcY * pimClip->m_lPitch + sPs3SrcX,
+					pimClip->m_lPitch, sPs3W, sPs3H, sBlitX, sBlitY);
+				m_pipeline.ClearClipBuffer();
+				}
+			else
+#endif
 			if (bIndirectRender == true)
 				{
+#ifdef PLATFORM_PS3
+				Ps3DeadTouch(sBlitX, sBlitY, m_pipeline.m_sW, m_pipeline.m_sH);
+#endif
 				// Get it into destination.
 				rspBlitT(
 					0,																// Transparent index.
@@ -1441,6 +1496,9 @@ if (g_bSceneDontBlit == false)
 			else
 				{
 				// Already in pimDst.
+#ifdef PLATFORM_PS3
+				Ps3DeadTouch(sBlitX, sBlitY, sDiameter, sDiameter);
+#endif
 				}
 #ifdef PLATFORM_PS3
 				}
@@ -1846,6 +1904,49 @@ void CScene::Render2D(		// Returns nothing.
 	ASSERT(ps2Cur->m_sAlphaLevel <= 255);
 
 #ifdef PLATFORM_PS3
+	if (ms_iPs3Gpu)
+		{
+		// En el RSX (patch 23): lo mismo que abajo, como sprites.
+		int16_t	sX	= ps2Cur->m_sX2 + sDstX;
+		int16_t	sY	= ps2Cur->m_sY2 + sDstY;
+		if (ps2Cur->m_pimAlpha != NULL && g_GameSettings.m_sAlphaBlend != FALSE)
+			Ps3GpuScene_Sprite(ps2Cur->m_pImage, ps2Cur->m_pimAlpha, sX, sY, ps2Cur->m_sAlphaLevel);
+		else if (ps2Cur->m_sAlphaLevel < 255 && g_GameSettings.m_sAlphaBlend != FALSE)
+			Ps3GpuScene_Sprite(ps2Cur->m_pImage, NULL, sX, sY, ps2Cur->m_sAlphaLevel);
+		else
+			{
+			bool	bXRay	= false;
+			if (ps2Cur->m_pImage->m_type == RImage::FSPR8
+				&& (	(ps2Cur->m_sInFlags & CSprite::InAlpha)
+					||	((ps2Cur->m_sInFlags & CSprite::InOpaque) && m_bXRayAll == true))
+				&& psprXRayee
+				&& (g_GameSettings.m_sXRayEffect != FALSE || m_bXRayAll == true))
+				{
+				int16_t	sXRayeeW	= phood->m_pimXRayMask->m_sWidth;
+				int16_t	sXRayeeH	= phood->m_pimXRayMask->m_sHeight;
+				int16_t	sXRayeeX	= psprXRayee->m_sX2;
+				int16_t	sXRayeeY	= psprXRayee->m_sY2;
+				if (psprXRayee->m_type == CSprite::Standard3d)
+					{
+					CSprite3*	ps3XRayee	= (CSprite3*)psprXRayee;
+					sXRayeeX	= ps3XRayee->m_sCenX - sXRayeeW / 2;
+					sXRayeeY	= ps3XRayee->m_sCenY - sXRayeeH / 2;
+					}
+				RRect rect1(sXRayeeX, sXRayeeY, sXRayeeW, sXRayeeH);
+				RRect rect2(ps2Cur->m_sX2, ps2Cur->m_sY2, ps2Cur->m_pImage->m_sWidth, ps2Cur->m_pImage->m_sHeight);
+				if (rect2.ClipTo(&rect1) != -1)
+					{
+					bXRay	= true;
+					Ps3GpuScene_SpriteXRay(ps2Cur->m_pImage, sX, sY, phood->m_pimXRayMask,
+						(sXRayeeX + sXRayeeW / 2 - phood->m_pimXRayMask->m_sWidth / 2) - ps2Cur->m_sX2,
+						(sXRayeeY + sXRayeeH / 2 - phood->m_pimXRayMask->m_sHeight / 2) - ps2Cur->m_sY2);
+					}
+				}
+			if (!bXRay)
+				Ps3GpuScene_Sprite(ps2Cur->m_pImage, NULL, sX, sY, 255);
+			}
+		return;
+		}
 	uint64_t u64Ps3Prof = PS3_ProfNow();
 #endif
 	if (ps2Cur->m_pimAlpha != NULL && g_GameSettings.m_sAlphaBlend != FALSE)
@@ -2131,7 +2232,7 @@ void CScene::Render(			// Returns nothing.
 		// ****END TEMP****
 #ifdef PLATFORM_PS3
 					uint64_t u64Ps3Prof = PS3_ProfNow();
-					if (PS3_Spu3D_Active() && !Ps3SpriteToSpu((CSprite2*)pSprite, sPs3Band))
+					if (!ms_iPs3Gpu && PS3_Spu3D_Active() && !Ps3SpriteToSpu((CSprite2*)pSprite, sPs3Band))
 						{
 						// Que no pise (ni lea) un personaje que el SPU todavia esta
 						// dibujando. La franja 2 mira solo su mitad; la 1, todo (el
@@ -2382,6 +2483,22 @@ void CScene::Render(
 	CSprite*	psprXRayee	= NULL;	// XRayee when not NULL.
 
 #ifdef PLATFORM_PS3
+	// La escena en el RSX (patch 23, Opciones > Display > Renderer): se graba
+	// como sprites y la vista del buffer de 8 bits queda en el indice clave,
+	// para que lo que el juego dibuje encima (puntaje, mensajes) la tape.
+	if (Ps3GpuScene_Want(pimDst))
+		{
+		Ps3GpuScene_Begin(phood, rDstClip.sX, rDstClip.sY, rDstClip.sW, rDstClip.sH);
+		rspRect(PS3_GPU_SCENE_KEY, pimDst, rDstClip.sX, rDstClip.sY, rDstClip.sW, rDstClip.sH);
+		ms_iPs3Gpu		= 1;
+		ms_iPs3SpuAlpha	= 0;
+		Ps3Layers(pimDst, sMapX, sMapY, phood, &rDstClip, 0);
+		ms_iPs3Gpu		= 0;
+		Ps3GpuScene_End();
+		PS3_ProfAdd(PS3_PROF_SCENE, u64Ps3Prof);
+		return;
+		}
+
 	// Los personajes 3D a los SPU, si es la pantalla (patch 16).
 	PS3_Spu3D_Begin(pimDst->m_pData, pimDst->m_sWidth, pimDst->m_sHeight, pimDst->m_lPitch);
 
@@ -2772,6 +2889,11 @@ void CScene::DeadRender3D(					// Returns nothing.
 			rcClip.sH	= pimDst->m_sHeight;
 			}
 
+#ifdef PLATFORM_PS3
+		// Lo que pinta en el fondo, a su textura del RSX (patch 23).
+		if (ms_iPs3Dead++ == 0)
+			ms_rcPs3Dead	= RRect(0, 0, 0, 0);
+#endif
 #if 1
 		// Render.
 		Render3D(
@@ -2802,6 +2924,10 @@ void CScene::DeadRender3D(					// Returns nothing.
 			// Next, please.
 			psprite	= psprite->m_psprNext;
 			}
+#ifdef PLATFORM_PS3
+		if (--ms_iPs3Dead == 0 && ms_rcPs3Dead.sW > 0)
+			Ps3GpuScene_Dirty(pimDst, ms_rcPs3Dead.sX, ms_rcPs3Dead.sY, ms_rcPs3Dead.sW, ms_rcPs3Dead.sH);
+#endif
 #else
 		Render(				// Returns nothing.
 			pimDst,			// Destination image.

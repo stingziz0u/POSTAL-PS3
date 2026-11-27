@@ -1,0 +1,20 @@
+/* Postal-PS3 (patch 23): a sprite of the scene on the RSX. The texture is
+   the sprite's palette indexes (R) and its coverage (A): 0 is a hole, 255
+   solid, anything between the alpha of an alpha-masked sprite (fire,
+   explosions). Unit 1 is the colormap table (row 0: the palette). The
+   vertex color's alpha is the sprite's alpha level (smoke, 255 = solid). */
+#include "r3d_common.cgh"
+
+void main(float4 color : COLOR0, float2 tc0 : TEXCOORD0,
+          uniform sampler2D tex : TEXUNIT0, uniform sampler2D lut : TEXUNIT1,
+          out float4 oColor : COLOR)
+{
+    float4 s = tex2D(tex, tc0);
+    float4 c;
+
+    if (s.a < (0.5 / 255.0))
+        discard;
+
+    c = Lut(lut, s.r, 0.0);
+    oColor = float4(c.rgb * color.rgb, color.a * s.a);
+}

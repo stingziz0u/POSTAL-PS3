@@ -361,6 +361,7 @@
 #include "credits.h"
 #ifdef PLATFORM_PS3
 #include "ps3_log.h"
+#include "ps3gpuscene.h"
 #endif
 #ifdef WIN32
 	#include "log.h"
@@ -5093,6 +5094,7 @@ extern int16_t Play(										// Returns 0 if successfull, non-zero otherwise
 #if defined(PLATFORM_PS3)
 						// Pantalla de carga: ya no es el juego (recorte de 640x480).
 						ms_bPs3InPlayLoop	= false;
+						Ps3GpuScene_Drop();	// patch 23: fuera del nivel, nada del RSX bajo la pantalla
 						// Resolucion cambiada desde el menu de pausa: se aplica
 						// aca, antes de armar el nivel (vista, barras, camara).
 						Ps3ApplyResolution(g_GameSettings.m_sPs3WideScreen);
@@ -5466,6 +5468,7 @@ extern int16_t Play(										// Returns 0 if successfull, non-zero otherwise
 
 #if defined(PLATFORM_PS3)
 	ms_bPs3InPlayLoop	= false;
+	Ps3GpuScene_Drop();	// patch 23: fuera del nivel, nada del RSX bajo la pantalla
 #endif
 
 	rspUpdateDisplay();

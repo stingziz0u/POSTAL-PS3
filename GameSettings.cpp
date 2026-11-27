@@ -545,6 +545,7 @@ int16_t CGameSettings::LoadPrefs(
 	pPrefs->GetVal("PS3Display", "Overscan", m_sPs3Overscan, &m_sPs3Overscan);
 	pPrefs->GetVal("PS3Display", "Stretch", m_sPs3Stretch, &m_sPs3Stretch);
 	pPrefs->GetVal("PS3Display", "Smooth", m_sPs3Smooth, &m_sPs3Smooth);
+	pPrefs->GetVal("PS3Display", "Renderer", m_sPs3Renderer, &m_sPs3Renderer);
 	pPrefs->GetVal("PS3Display", "WideScreen", m_sPs3WideScreen, &m_sPs3WideScreen);
 	pPrefs->GetVal("PS3Display", "ShowFps", m_sPs3ShowFps, &m_sPs3ShowFps);
 	Ps3ApplyDisplay();
@@ -603,6 +604,7 @@ void CGameSettings::Ps3DisplayDefaults(CGameSettings* pgs)
 	pgs->m_sPs3Overscan		= 90;
 	pgs->m_sPs3Stretch		= FALSE;
 	pgs->m_sPs3Smooth			= TRUE;
+	pgs->m_sPs3Renderer		= 1;	// GPU
 	pgs->m_sPs3WideScreen	= FALSE;
 	pgs->m_sPs3ShowFps		= FALSE;
 	}
@@ -660,6 +662,7 @@ int16_t CGameSettings::SavePrefs(
 	pPrefs->SetVal("PS3Display", "Overscan", m_sPs3Overscan);
 	pPrefs->SetVal("PS3Display", "Stretch", m_sPs3Stretch);
 	pPrefs->SetVal("PS3Display", "Smooth", m_sPs3Smooth);
+	pPrefs->SetVal("PS3Display", "Renderer", m_sPs3Renderer);
 	pPrefs->SetVal("PS3Display", "WideScreen", m_sPs3WideScreen);
 	pPrefs->SetVal("PS3Display", "ShowFps", m_sPs3ShowFps);
 #endif

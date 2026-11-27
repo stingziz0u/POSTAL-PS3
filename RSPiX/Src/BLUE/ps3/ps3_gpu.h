@@ -77,7 +77,8 @@ enum
 enum
 {
 	GPU_PROG_WORLD,       /* palette textures through the colormaps */
-	GPU_PROG_COLOR        /* vertex color only (tex ignored) */
+	GPU_PROG_COLOR,       /* vertex color only (tex ignored) */
+	GPU_PROG_SPRITE       /* [Postal] palette sprite, coverage/alpha in the texture */
 };
 
 typedef struct
@@ -179,6 +180,32 @@ int  GPU_TexHeight(const gpu_tex_t *t);
 /* bytes of texture memory in use / available */
 unsigned GPU_TexMemUsed(void);
 unsigned GPU_TexMemTotal(void);
+
+/* ---- [Postal] the scene's 2D on the RSX (patch 23) ---- */
+
+/* An 8 bit image as a sprite texture: w x h palette indexes, pitch bytes
+   a row. Coverage: alpha (w x h levels, 0 = hole) if not NULL, else key
+   (an index that is a hole, -1 none). NULL if out of memory. */
+gpu_tex_t *GPU_TexCreate8(int w, int h, const uint8_t *index, int pitch,
+		const uint8_t *alpha, int apitch, int key);
+/* Part of it again (index points at its (x, y)): the bodies the game
+   paints into the background. */
+void GPU_TexUpdate8(gpu_tex_t *t, int x, int y, int w, int h, const uint8_t *index,
+		int pitch, int key);
+
+/* Inside a frame: draws go into the window (wx, wy, ww, wh of the
+   engine's screen), which shows the engine-pixel rect (sx, sy, sw, sh):
+   the same rect for 1:1, another one to zoom. */
+void GPU_Begin2D(int wx, int wy, int ww, int wh, float sx, float sy, float sw, float sh);
+/* A sprite at x, y (engine pixels) w x h, showing texels u0..u1, v0..v1;
+   rgba multiplies (alpha = the sprite's alpha level); GPU_BLEND_*. */
+void GPU_DrawSprite(gpu_tex_t *t, float x, float y, float w, float h,
+		float u0, float v0, float u1, float v1, uint32_t rgba, int blend);
+void GPU_End2D(void);
+
+/* The pixels of this index (-1: none) of the 8 bit screen are left out
+   of GPU_DrawScreen*: what the RSX drew before shows there. */
+void GPU_SetScreenKey(int key);
 
 /* fps and timings in the log every 10 seconds */
 void GPU_SetPerfLog(int on);

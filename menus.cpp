@@ -801,6 +801,7 @@ static char	ms_szPs3DisplayAspect[]		= "ASPECT RATIO";
 static char	ms_szPs3DisplayFilter[]		= "FILTER";
 static char	ms_szPs3DisplayRes[]			= "RESOLUTION";
 static char	ms_szPs3DisplayFps[]			= "FPS COUNTER";
+static char	ms_szPs3DisplayRenderer[]	= "RENDERER";
 static char	ms_szPs3DisplayDefaults[]	= "RESTORE DEFAULTS";
 
 #define PS3_DISP_GAMMA		0
@@ -811,7 +812,8 @@ static char	ms_szPs3DisplayDefaults[]	= "RESTORE DEFAULTS";
 #define PS3_DISP_FILTER		5
 #define PS3_DISP_RES			6
 #define PS3_DISP_FPS			7	// patch 18: contador de cuadros por segundo
-#define PS3_DISP_DEFAULTS	8
+#define PS3_DISP_RENDERER	8	// patch 23: la escena en el RSX o en software
+#define PS3_DISP_DEFAULTS	9
 #define PS3_DISP_NUM_SLIDERS	4
 
 // Opciones > Controls (Postal-PS3): botones del DS3 y modo de apuntado.
@@ -1820,6 +1822,7 @@ extern Menu	menuVideoOptions =
 			{ ms_szPs3DisplayFilter,	TRUE,			NULL,						NULL,				},
 			{ ms_szPs3DisplayRes,		TRUE,			NULL,						NULL,				},
 			{ ms_szPs3DisplayFps,		TRUE,			NULL,						NULL,				},
+			{ ms_szPs3DisplayRenderer,	TRUE,			NULL,						NULL,				},
 			{ ms_szPs3DisplayDefaults,	TRUE,			NULL,						NULL,				},
 			{ "",							FALSE,		NULL,						NULL,				},
 #else
@@ -5056,6 +5059,11 @@ static void Ps3DispUpdateTexts(Menu* pmenu)
 		ptxt->SetText("%s", g_GameSettings.m_sPs3ShowFps ? "ON" : "OFF");
 		ptxt->Compose();
 		}
+	if ((ptxt = (RTxt*)pmenu->ami[PS3_DISP_RENDERER].pgui) != NULL)
+		{
+		ptxt->SetText("%s", g_GameSettings.m_sPs3Renderer ? "GPU" : "SOFTWARE");
+		ptxt->Compose();
+		}
 	}
 
 static int16_t VideoOptionsInit(	// Returns 0 on success, non-zero to cancel menu.
@@ -5092,7 +5100,7 @@ static int16_t VideoOptionsInit(	// Returns 0 on success, non-zero to cancel men
 				}
 			}
 
-		for (i = PS3_DISP_ASPECT; i <= PS3_DISP_FPS && sRes == 0; i++)
+		for (i = PS3_DISP_ASPECT; i <= PS3_DISP_RENDERER && sRes == 0; i++)
 			{
 			if (rspGetResourceInstance(&g_resmgrShell, PLAYER_COLOR_GUI_FILE, (RTxt**)&(pmenuCur->ami[i].pgui)) != 0)
 				{
@@ -5107,7 +5115,7 @@ static int16_t VideoOptionsInit(	// Returns 0 on success, non-zero to cancel men
 	// Al salir (o si algo fallo) se libera todo.
 	if (sInit == FALSE || sRes != 0)
 		{
-		for (i = 0; i <= PS3_DISP_FPS; i++)
+		for (i = 0; i <= PS3_DISP_RENDERER; i++)
 			{
 			if (pmenuCur->ami[i].pgui != NULL)
 				rspReleaseResourceInstance(&g_resmgrShell, &(pmenuCur->ami[i].pgui));
@@ -5142,6 +5150,10 @@ static bool VideoOptionsChoice(	// Returns true to accept, false to deny choice.
 			break;
 		case PS3_DISP_FPS:
 			g_GameSettings.m_sPs3ShowFps	= !g_GameSettings.m_sPs3ShowFps;
+			break;
+		case PS3_DISP_RENDERER:
+			// En el momento: el cuadro siguiente ya sale del otro.
+			g_GameSettings.m_sPs3Renderer	= !g_GameSettings.m_sPs3Renderer;
 			break;
 		case PS3_DISP_DEFAULTS:
 			{

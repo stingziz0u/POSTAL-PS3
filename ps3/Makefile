@@ -77,7 +77,7 @@ GAME_SRCS := \
 	InputSettingsDlg.cpp keys.cpp Log.cpp logtab.cpp MemFileFest.cpp \
 	MenuSettings.cpp MenuTrans.cpp net.cpp NetBrowse.cpp NetClient.cpp \
 	NetDlg.cpp netmsgr.cpp NetServer.cpp organ.cpp Personatorium.cpp \
-	ProtoBSDIP.cpp realm.cpp scene.cpp score.cpp settings.cpp smash.cpp \
+	ProtoBSDIP.cpp realm.cpp scene.cpp ps3gpuscene.cpp score.cpp settings.cpp smash.cpp \
 	socket.cpp StockPile.cpp TexEdit.cpp toolbar.cpp TriggerRegions.cpp \
 	update.cpp yatime.cpp aivars.cpp band.cpp credits.cpp game.cpp input.cpp \
 	localize.cpp main.cpp menus.cpp play.cpp SampleMaster.cpp title.cpp
