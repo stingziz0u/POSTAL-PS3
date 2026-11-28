@@ -54,6 +54,8 @@
 #include "ps3_font.h"
 #include "ps3_debug.h"
 #include "ps3_spu3d.h"
+#include "ps3_band.h"
+#include <sys/systime.h>
 
 // El loader lee esta seccion del ELF para el stack del hilo primario (3.18).
 SYS_PROCESS_PARAM(1001, 0x100000);
@@ -62,6 +64,9 @@ SYS_PROCESS_PARAM(1001, 0x100000);
 
 static int16_t ms_sQuit = 0;
 static volatile int ms_iExitGame = 0;		// el XMB pidio salir
+static volatile int ms_iExiting = 0;		// patch 32: alguien ya esta apagando todo
+static volatile int ms_iSysQuit = 0;		// patch 32: que termine el hilo del sistema
+static int ms_iSysThreadOk = 0;				// patch 32: SysThread corre (si no, rspDoSystem bombea)
 
 void (*g_pfnPS3SaveOnExit)(void) = NULL;	// game.cpp: guardar POSTAL.INI
 
@@ -293,6 +298,7 @@ void rspKillBlue(void)
 
 	// Orden: primero el hilo de audio (llama al motor), despues el RSX
 	// (3.64: salir sin apagarlo cuelga la consola entera), despues el pad.
+	PS3_Band_Stop();
 	PS3_Sound_Shutdown();
 	PS3_Spu3D_Shutdown();
 	GPU_Shutdown();
@@ -311,15 +317,34 @@ void rspKillBlue(void)
 // proceso con sysProcessExit, sin destructores estaticos ni la salida de la
 // libc con hilos vivos (3.220).
 //////////////////////////////////////////////////////////////////////////////
-static void ExitFromXmb(void)
+//
+// Patch 32: el XMB se atiende en un hilo propio (SysThread), no solo en
+// rspDoSystem(). Si el pedido llegaba mientras el juego cargaba un nivel
+// (segundos sin pasar por rspDoSystem), recien se veia al terminar la
+// carga, y para entonces el sistema ya estaba cerrando el proceso con el
+// RSX y el audio activos: la consola se congelaba. Ahora el hilo del juego
+// sale como siempre en su proxima vuelta, y si en 1 s no paso por ahi, sale
+// el hilo del sistema; el del juego, si vuelve a rspDoSystem, se queda ahi.
+//////////////////////////////////////////////////////////////////////////////
+static void ExitFromXmb(int iFromSys)
 	{
-	static int iOnce = 0;
-	if (iOnce++)
-		return;
+	if (__sync_lock_test_and_set(&ms_iExiting, 1))
+		{
+		// Ya sale el otro hilo: este no toca nada mas.
+		for (;;)
+			usleep(100000);
+		}
 
-	ps3_log("[main] salida desde el XMB: guardo la configuracion y apago");
+	ps3_logf("[main] salida desde el XMB (%s): guardo la configuracion y apago",
+		iFromSys ? "el juego no la atendio en 1 s, salgo desde el hilo del sistema" : "hilo del juego");
 	if (g_pfnPS3SaveOnExit != NULL)
 		g_pfnPS3SaveOnExit();
+
+	// El segundo hilo del 2D espera su semaforo: desde el hilo del juego se
+	// lo termina (desde el otro podria estar dibujando).
+	if (!iFromSys)
+		PS3_Band_Stop();
+	sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
 
 	PS3_Sound_Shutdown();
 	PS3_Spu3D_Shutdown();
@@ -332,13 +357,41 @@ static void ExitFromXmb(void)
 
 extern void rspDoSystem(void)
 	{
+	if (ms_iExiting)
+		ExitFromXmb(0);	// la salida ya la hace el hilo del sistema: aca se queda
+
 	rspPresentFrame();
 
-	// Sin bombear la cola, el evento de salir nunca llega (3.9).
-	sysUtilCheckCallback();
-
+	// La cola de sysutil la bombea SysThread (patch 32); si no se pudo
+	// crear, aca como antes (3.9). El hilo del juego sale aca si el XMB lo
+	// pidio.
+	if (!ms_iSysThreadOk)
+		sysUtilCheckCallback();
 	if (ms_iExitGame)
-		ExitFromXmb();
+		ExitFromXmb(0);
+	}
+
+// Patch 32: bombea sysutil cada 20 ms pase lo que pase en el juego (3.9) y,
+// si el XMB pidio salir y el hilo del juego no lo atendio en 1 s, sale.
+static void SysThread(void* arg)
+	{
+	(void)arg;
+	u64	u64Asked	= 0;
+	while (!ms_iSysQuit)
+		{
+		if (!ms_iExiting)
+			sysUtilCheckCallback();
+		if (ms_iExitGame && !ms_iExiting)
+			{
+			u64	u64Now	= sysGetSystemTime();	// us
+			if (u64Asked == 0)
+				u64Asked	= u64Now;
+			else if (u64Now - u64Asked > 1000000)	// 1 s
+				ExitFromXmb(1);
+			}
+		usleep(20000);
+		}
+	sysThreadExit(0);
 	}
 
 extern void rspSetDoSystemMode(	// Returns nothing.
@@ -459,6 +512,15 @@ int main(int argc, char** argv)
 	ms_argc = 1;
 	ms_argv = apszArgv;
 
+	// Patch 32: el hilo que atiende el XMB (prioridad mas alta que el juego:
+	// duerme casi siempre, pero tiene que correr aunque el juego no suelte).
+	sys_ppu_thread_t tidSys;
+	if (sysThreadCreate(&tidSys, SysThread, NULL, 900, 64 * 1024,
+		THREAD_JOINABLE, (char*)"postalsys") == 0)
+		ms_iSysThreadOk	= 1;
+	else
+		ps3_log("[main] no se pudo crear el hilo del sistema: el XMB se atiende en el juego");
+
 	sys_ppu_thread_t tid;
 	u64 u64Exit = 0;
 	if (sysThreadCreate(&tid, GameThread, NULL, 1000, GAME_STACK_SIZE,
@@ -472,6 +534,15 @@ int main(int argc, char** argv)
 		}
 
 	s32 sJoin = sysThreadJoin(tid, &u64Exit);
+
+	if (ms_iSysThreadOk)
+		{
+		u64 u64SysExit = 0;
+		ms_iSysQuit	= 1;
+		sysThreadJoin(tidSys, &u64SysExit);
+		ms_iSysThreadOk	= 0;
+		}
+	sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
 
 	// En la PS3 un crash del hilo del juego no mata el proceso: el join
 	// vuelve y el main thread puede dejar el rastro en el log (3.201).
