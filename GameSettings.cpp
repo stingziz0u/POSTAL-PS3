@@ -548,6 +548,9 @@ int16_t CGameSettings::LoadPrefs(
 	pPrefs->GetVal("PS3Display", "Renderer", m_sPs3Renderer, &m_sPs3Renderer);
 	pPrefs->GetVal("PS3Display", "WideScreen", m_sPs3WideScreen, &m_sPs3WideScreen);
 	pPrefs->GetVal("PS3Display", "ShowFps", m_sPs3ShowFps, &m_sPs3ShowFps);
+	pPrefs->GetVal("PS3Display", "FrameRate", m_sPs3FrameRate, &m_sPs3FrameRate);
+	if (m_sPs3FrameRate != 30)
+		m_sPs3FrameRate	= 60;
 	Ps3ApplyDisplay();
 #endif
 	pPrefs->GetVal("Video", "UseCurrentDeviceDimensions", m_sUseCurrentDeviceDimensions, &m_sUseCurrentDeviceDimensions);
@@ -607,6 +610,7 @@ void CGameSettings::Ps3DisplayDefaults(CGameSettings* pgs)
 	pgs->m_sPs3Renderer		= 1;	// GPU
 	pgs->m_sPs3WideScreen	= FALSE;
 	pgs->m_sPs3ShowFps		= FALSE;
+	pgs->m_sPs3FrameRate		= 60;
 	}
 
 // Manda los ajustes de Display al RSX (la resolucion solo al arrancar).
@@ -617,6 +621,7 @@ void CGameSettings::Ps3ApplyDisplay(void)
 	PS3_Display_SetStretch(m_sPs3Stretch);
 	PS3_Display_SetSmooth(m_sPs3Smooth);
 	PS3_Display_SetShowFps(m_sPs3ShowFps);
+	PS3_Display_SetFrameRate(m_sPs3FrameRate);
 	}
 #endif
 
@@ -665,6 +670,7 @@ int16_t CGameSettings::SavePrefs(
 	pPrefs->SetVal("PS3Display", "Renderer", m_sPs3Renderer);
 	pPrefs->SetVal("PS3Display", "WideScreen", m_sPs3WideScreen);
 	pPrefs->SetVal("PS3Display", "ShowFps", m_sPs3ShowFps);
+	pPrefs->SetVal("PS3Display", "FrameRate", m_sPs3FrameRate);
 #endif
 	pPrefs->SetVal("Video", "GameFilmScale", m_dGameFilmScale);
 	pPrefs->SetVal("Video", "EditorViewWidth", m_sEditorViewWidth);

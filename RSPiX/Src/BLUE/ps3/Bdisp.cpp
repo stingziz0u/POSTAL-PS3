@@ -603,6 +603,13 @@ extern void PS3_Display_SetSmooth(int16_t sSmooth)
 	GPU_SetFilter2D(ms_iDispSmooth);
 	}
 
+// Opciones > Display > FPS (patch 31): 60, o 30 como en los 90 (el RSX da
+// vuelta el cuadro cada dos vblanks; la logica del juego va por tiempo).
+extern void PS3_Display_SetFrameRate(int16_t sFps)
+	{
+	GPU_SetLock30(sFps == 30);
+	}
+
 // Contador de FPS (Opciones > Display, patch 18): arriba a la derecha del
 // juego, en la copia que va al RSX (no en el buffer del motor).
 static int					ms_iShowFps = 0;

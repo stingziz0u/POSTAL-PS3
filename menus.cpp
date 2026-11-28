@@ -800,6 +800,7 @@ static char	ms_szPs3DisplayOverscan[]	= "SCREEN SIZE";
 static char	ms_szPs3DisplayAspect[]		= "ASPECT RATIO";
 static char	ms_szPs3DisplayFilter[]		= "FILTER";
 static char	ms_szPs3DisplayRes[]			= "RESOLUTION";
+static char	ms_szPs3DisplayRate[]		= "FPS";
 static char	ms_szPs3DisplayFps[]			= "FPS COUNTER";
 static char	ms_szPs3DisplayRenderer[]	= "RENDERER";
 static char	ms_szPs3DisplayDefaults[]	= "RESTORE DEFAULTS";
@@ -811,9 +812,10 @@ static char	ms_szPs3DisplayDefaults[]	= "RESTORE DEFAULTS";
 #define PS3_DISP_ASPECT		4
 #define PS3_DISP_FILTER		5
 #define PS3_DISP_RES			6
-#define PS3_DISP_FPS			7	// patch 18: contador de cuadros por segundo
-#define PS3_DISP_RENDERER	8	// patch 23: la escena en el RSX o en software
-#define PS3_DISP_DEFAULTS	9
+#define PS3_DISP_RATE		7	// patch 31: 60 o 30 fps
+#define PS3_DISP_FPS			8	// patch 18: contador de cuadros por segundo
+#define PS3_DISP_RENDERER	9	// patch 23: la escena en el RSX o en software
+#define PS3_DISP_DEFAULTS	10
 #define PS3_DISP_NUM_SLIDERS	4
 
 // Opciones > Controls (Postal-PS3): botones del DS3 y modo de apuntado.
@@ -1728,7 +1730,7 @@ extern Menu	menuVideoOptions =
 		-60,								// menu header x offset
 		MENU_HEAD_Y_LG,				// menu header y offset
 		MENU_ITEM_X_LG,				// menu items x offset
-		MENU_ITEM_Y_LG,				// menu items y offset
+		MENU_ITEM_Y_LG - 15,		// menu items y offset (patch 31: uno mas, FPS)
 		MENU_ITEM_SPACE_Y_LG,		// vertical space between menu items
 		MENU_ITEM_IND_SPACE_X_LG,	// horizontal space between indicator and menu items
 #else
@@ -1821,6 +1823,7 @@ extern Menu	menuVideoOptions =
 			{ ms_szPs3DisplayAspect,	TRUE,			NULL,						NULL,				},
 			{ ms_szPs3DisplayFilter,	TRUE,			NULL,						NULL,				},
 			{ ms_szPs3DisplayRes,		TRUE,			NULL,						NULL,				},
+			{ ms_szPs3DisplayRate,		TRUE,			NULL,						NULL,				},
 			{ ms_szPs3DisplayFps,		TRUE,			NULL,						NULL,				},
 			{ ms_szPs3DisplayRenderer,	TRUE,			NULL,						NULL,				},
 			{ ms_szPs3DisplayDefaults,	TRUE,			NULL,						NULL,				},
@@ -5054,6 +5057,11 @@ static void Ps3DispUpdateTexts(Menu* pmenu)
 		ptxt->SetText("%s", apszRes[sRes]);
 		ptxt->Compose();
 		}
+	if ((ptxt = (RTxt*)pmenu->ami[PS3_DISP_RATE].pgui) != NULL)
+		{
+		ptxt->SetText("%s", (g_GameSettings.m_sPs3FrameRate == 30) ? "30" : "60");
+		ptxt->Compose();
+		}
 	if ((ptxt = (RTxt*)pmenu->ami[PS3_DISP_FPS].pgui) != NULL)
 		{
 		ptxt->SetText("%s", g_GameSettings.m_sPs3ShowFps ? "ON" : "OFF");
@@ -5147,6 +5155,9 @@ static bool VideoOptionsChoice(	// Returns true to accept, false to deny choice.
 			g_GameSettings.m_sPs3WideScreen	= (g_GameSettings.m_sPs3WideScreen + 1) % 3;
 			if (g_GameSettings.m_sPs3WideScreen < 0)
 				g_GameSettings.m_sPs3WideScreen = 0;
+			break;
+		case PS3_DISP_RATE:
+			g_GameSettings.m_sPs3FrameRate	= (g_GameSettings.m_sPs3FrameRate == 30) ? 60 : 30;
 			break;
 		case PS3_DISP_FPS:
 			g_GameSettings.m_sPs3ShowFps	= !g_GameSettings.m_sPs3ShowFps;

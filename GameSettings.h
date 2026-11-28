@@ -209,6 +209,7 @@ class CGameSettings : CSettings
 		int16_t		m_sPs3Smooth;								// TRUE: filtro bilineal
 		int16_t		m_sPs3WideScreen;							// 0 640x480, 1 854x480, 2 1280x720 (al reiniciar)
 		int16_t		m_sPs3ShowFps;								// TRUE: contador de FPS arriba a la derecha
+		int16_t		m_sPs3FrameRate;							// 60 o 30 (patch 31: como en los 90)
 		int16_t		m_sPs3Renderer;							// 1 GPU (la escena en el RSX), 0 software (patch 23)
 
 		static void Ps3DisplayDefaults(CGameSettings* pgs);

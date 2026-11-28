@@ -41,7 +41,8 @@ tested.
 - **Display options** (Options -> Display): gamma, saturation, color,
   **screen size** (80-100 %, for TVs that cut the picture's edges),
   aspect ratio (original or stretched), **filter** (smooth or sharp),
-  resolution, FPS counter and renderer (GPU or software).
+  resolution, **FPS** (60, or 30 like in the '90s), FPS counter and
+  renderer (GPU or software).
 - **Input**: DualShock 3 with POSTAL's twin-stick controls (left stick
   moves, right stick aims, in 360 degrees or 8 directions), every button
   rebindable from the in-game menus. L1 / R1 go through the weapons in the
