@@ -17,6 +17,9 @@
 #ifndef PS3_PATCHLEVEL
 #define PS3_PATCHLEVEL 0
 #endif
+#ifndef PS3_VERSION
+#define PS3_VERSION "dev"
+#endif
 
 #define PS3_TRACE_MAX   4000    /* lineas de TRACE() del motor */
 
@@ -70,8 +73,8 @@ void ps3_log_init(void)
 
     /* Si el USRDIR fallara no hay nada mas que hacer: se sigue sin log. */
     if (s_log) {
-        fprintf(s_log, "=== Postal-PS3 patch %d (%s %s) ===\n",
-                (int)PS3_PATCHLEVEL, __DATE__, __TIME__);
+        fprintf(s_log, "=== Postal-PS3 %s, patch %d (%s %s) ===\n",
+                PS3_VERSION, (int)PS3_PATCHLEVEL, __DATE__, __TIME__);
         fflush(s_log);
     }
 }

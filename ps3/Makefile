@@ -1,7 +1,8 @@
 #----------------------------------------------------------------------------
 # Postal-PS3 -- POSTAL (Running With Scissors, 1997) en PS3 homebrew (PSL1GHT)
 #
-#   make -C ps3 -j16      -> postal-ps3.pkg (el que se instala)
+#   make -C ps3 -j16      -> postal-ps3-<version>.pkg (el que se instala)
+#   make -C ps3 PS3_TEST=1 -> postal-ps3-test-<version>.pkg (build de prueba)
 #   make -C ps3 clean
 #   make -C ps3 verify    -> patch level del arbol y del PKG armado
 #   make -C ps3 check-toolchain
@@ -36,8 +37,11 @@ CONTENTID  := UP0001-$(APPID)_00-0000000000000000
 PKGFILES   := $(CURDIR)/pkgfiles
 ICON0      := $(CURDIR)/ICON0.PNG
 
+# Version de los releases (el nombre del PKG, el log y VERSION.TXT); el
+# PATCHLEVEL sigue contando los patches.
+VERSION    := 1.0
 PATCHLEVEL := $(shell cat $(CURDIR)/PATCHLEVEL 2>/dev/null || echo 0)
-OUT_PKG    := postal-ps3.pkg
+OUT_PKG    := postal-ps3-$(VERSION).pkg
 
 ROOT       := $(abspath $(CURDIR)/..)
 OBJDIR     := $(CURDIR)/obj
@@ -50,7 +54,7 @@ OBJDIR     := $(CURDIR)/obj
 PS3_TEST ?= 0
 ifeq ($(PS3_TEST),1)
 TARGET     := postal-ps3-test
-OUT_PKG    := postal-ps3-test.pkg
+OUT_PKG    := postal-ps3-test-$(VERSION).pkg
 OBJDIR     := $(CURDIR)/obj-test
 BUILDDIR   := $(CURDIR)/build-test
 TITLE      := POSTAL (TEST)
@@ -218,7 +222,7 @@ INCLUDES := \
 # sin signo (3.27). Igual que el makefile de Linux.
 DEFINES := -DPLATFORM_UNIX -DPLATFORM_PS3 -DLOCALE=US -DTARGET=POSTAL_2015 \
 	-DALLOW_TWINSTICK -DNDEBUG -D_NDEBUG \
-	-DPS3_APPID=\"$(APPID)\" -DPS3_PATCHLEVEL=$(PATCHLEVEL)
+	-DPS3_APPID=\"$(APPID)\" -DPS3_PATCHLEVEL=$(PATCHLEVEL) -DPS3_VERSION=\"$(VERSION)\"
 ifeq ($(PS3_TEST),1)
 DEFINES += -DPS3_TEST
 endif
@@ -276,7 +280,7 @@ LIBS := -lgcm_sys -lrsx -lsysutil -lio -laudio -lnet -lrt -llv2 -lm
 all: $(TARGET).pkg
 	@cp $(TARGET).gnpdrm.pkg $(OUT_PKG)
 	@echo ""
-	@echo "Postal-PS3 patch $(PATCHLEVEL)"
+	@echo "Postal-PS3 $(VERSION) (patch $(PATCHLEVEL))"
 	@echo "PKG a instalar: $(CURDIR)/$(OUT_PKG)"
 	@ls -la $(OUT_PKG)
 
@@ -311,7 +315,7 @@ $(SPU3D_OBJ): $(SPU3D_ELF)
 
 # El patch level va en la primera linea del log: recompilar ps3_log.o
 # cuando cambia (si no, el log mostraria el patch anterior).
-$(OBJDIR)/RSPiX/Src/BLUE/ps3/ps3_log.o: $(CURDIR)/PATCHLEVEL
+$(OBJDIR)/RSPiX/Src/BLUE/ps3/ps3_log.o: $(CURDIR)/PATCHLEVEL $(CURDIR)/Makefile
 
 $(TARGET).elf: $(OBJS)
 	@echo "[ld] $@"
@@ -335,10 +339,10 @@ check-toc:
 # trae POSTAL.INI: asi una actualizacion no pisa la configuracion del
 # usuario; el juego copia POSTAL.DEF si no hay POSTAL.INI (Bmain.cpp).
 #----------------------------------------------------------------------------
-$(PKGFILES)/USRDIR/VERSION.TXT: $(CURDIR)/PATCHLEVEL
+$(PKGFILES)/USRDIR/VERSION.TXT: $(CURDIR)/PATCHLEVEL $(CURDIR)/Makefile
 	@mkdir -p $(PKGFILES)/USRDIR/res $(PKGFILES)/USRDIR/title
 	@rm -f $(PKGFILES)/USRDIR/POSTAL.INI $(CURDIR)/build/pkg/USRDIR/POSTAL.INI $(CURDIR)/build-test/pkg/USRDIR/POSTAL.INI
-	@echo "Postal-PS3 patch $(PATCHLEVEL) -- `date +%Y-%m-%d\ %H:%M`" > $@
+	@echo "Postal-PS3 $(VERSION) -- patch $(PATCHLEVEL) -- `date +%Y-%m-%d\ %H:%M`" > $@
 
 $(ICON0):
 	@echo "No hay ICON0.PNG, generando uno liso de 320x176..."
@@ -353,7 +357,7 @@ $(TARGET).pkg: $(PKGFILES)/USRDIR/VERSION.TXT $(ICON0)
 # Diagnostico
 #----------------------------------------------------------------------------
 verify:
-	@echo "arbol: patch $(PATCHLEVEL)"
+	@echo "arbol: $(VERSION), patch $(PATCHLEVEL)"
 	@if [ -f $(PKGFILES)/USRDIR/VERSION.TXT ]; then echo "PKG:   `cat $(PKGFILES)/USRDIR/VERSION.TXT`"; else echo "PKG:   (sin armar)"; fi
 	@if [ -f $(OUT_PKG) ]; then ls -la $(OUT_PKG); fi
 
