@@ -43,7 +43,8 @@ VERSION    := 1.0
 PATCHLEVEL := $(shell cat $(CURDIR)/PATCHLEVEL 2>/dev/null || echo 0)
 OUT_PKG    := postal-ps3-$(VERSION).pkg
 
-ROOT       := $(abspath $(CURDIR)/..)
+# Patch 33: el codigo del juego (el de RWS y la capa de PS3) vive en src/.
+ROOT       := $(abspath $(CURDIR)/../src)
 OBJDIR     := $(CURDIR)/obj
 
 # Build de prueba para recorrer el juego entero (make -C ps3 PS3_TEST=1):
@@ -200,6 +201,7 @@ OBJS        := $(ENGINE_OBJS) $(PS3_OBJS) $(GPU_OBJS) $(SPU3D_OBJ)
 #----------------------------------------------------------------------------
 INCLUDES := \
 	-I$(ROOT) \
+	-I$(abspath $(CURDIR)/..) \
 	-I$(ROOT)/RSPiX \
 	-I$(ROOT)/RSPiX/Inc \
 	-I$(ROOT)/RSPiX/Src \

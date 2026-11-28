@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# Regenerates RSPiX/Src/BLUE/ps3/ps3_gpu_shaders.h. NOT part of the normal build: the
+# Regenerates src/RSPiX/Src/BLUE/ps3/ps3_gpu_shaders.h. NOT part of the normal build: the
 # header is in the tree, so building the game needs neither of these tools.
 #
 # Needs:
@@ -109,6 +109,6 @@ for n in names:
     out.append("};")
     out.append("")
 out.append("#endif")
-open("../../RSPiX/Src/BLUE/ps3/ps3_gpu_shaders.h", "w").write("\n".join(out) + "\n")
-print("wrote RSPiX/Src/BLUE/ps3/ps3_gpu_shaders.h")
+open("../../src/RSPiX/Src/BLUE/ps3/ps3_gpu_shaders.h", "w").write("\n".join(out) + "\n")
+print("wrote src/RSPiX/Src/BLUE/ps3/ps3_gpu_shaders.h")
 PYEOF

@@ -111,17 +111,18 @@ the Dude takes no damage, has every weapon with infinite ammo, his weapons
 kill with one shot and L3 skips to the next level. It installs over the
 normal package (same APPID) without touching the data or the settings.
 
-The `ps3/` directory and the files next to the game's own hold everything
-specific to this port:
+`src/` holds the game's source code as RWS released it (the game, RSPiX
+and WishPiX), with the PS3 layer added inside; `ps3/` holds the build and
+the package. Everything specific to this port:
 
 - **`ps3/Makefile`** -- builds the game, the PS3 layer and the SPU program,
   and packages them.
-- **`RSPiX/Src/BLUE/ps3/`** -- the PS3 layer: `Bdisp.cpp` (video modes),
+- **`src/RSPiX/Src/BLUE/ps3/`** -- the PS3 layer: `Bdisp.cpp` (video modes),
   `ps3_gpu.c` (the RSX), `Bsound.cpp` (the audio port), `Bjoy.cpp` and
   `ps3_pad.c` (the DualShock 3), `Bmain.cpp` (start, the XMB, files),
   `ps3_spu3d.c` (the SPUs), `ps3_band.c` (the PPU's second thread), the
   log.
-- **`ps3gpuscene.cpp`** -- the scene and the 3D characters on the RSX (the
+- **`src/ps3gpuscene.cpp`** -- the scene and the 3D characters on the RSX (the
   GPU renderer).
 - **`ps3/spu/`** -- the SPU program (the software renderer's 3D and fire).
 - **`ps3/shaders/`** -- the RSX's shaders. Their binaries are already in
