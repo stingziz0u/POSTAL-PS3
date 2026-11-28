@@ -680,7 +680,7 @@ static int16_t Ps3SplitBegin(CScene* pscene, RImage* pimDst, int16_t sMapX, int1
 		{
 		struct stat st;
 		iInit = 1;
-		if (stat(PS3_USRDIR "/nosplit2d.txt", &st) == 0)
+		if (ps3_log_on() && stat(PS3_USRDIR "/nosplit2d.txt", &st) == 0)
 			{
 			ps3_log("[2d] USRDIR/nosplit2d.txt: el 2D queda en un hilo");
 			ms_iPs3SplitOff = 1;
@@ -2507,7 +2507,7 @@ void CScene::Render(
 	if (iPs3NoSpuAlpha < 0)
 		{
 		struct stat st;
-		iPs3NoSpuAlpha = (stat(PS3_USRDIR "/nospualpha.txt", &st) == 0);
+		iPs3NoSpuAlpha = ps3_log_on() && (stat(PS3_USRDIR "/nospualpha.txt", &st) == 0);
 		if (iPs3NoSpuAlpha)
 			ps3_log("[spu3d] USRDIR/nospualpha.txt: el alfa queda en la PPU");
 		}

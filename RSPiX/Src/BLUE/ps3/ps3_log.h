@@ -20,7 +20,8 @@
 extern "C" {
 #endif
 
-void ps3_log_init(void);
+void ps3_log_init(void);   /* only with USRDIR/logs.txt */
+int  ps3_log_on(void);      /* logs.txt was there: logs, debug and test toggles */
 void ps3_log(const char *msg);
 void ps3_logf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void ps3_log_shutdown(void);

@@ -127,7 +127,8 @@ static rsxVertexProgram *vp;
 static void *vp_ucode;
 static rsxProgramConst *vp_mvp, *vp_params, *vp_texinfo, *vp_params2;
 
-enum { FP_WORLD, FP_SMOOTH, FP_RGBA, FP_COLOR, FP_PAL, FP_PAL_SMOOTH, FP_SPRITE, FP_PAL_KEY, FP_COUNT };
+enum { FP_WORLD, FP_SMOOTH, FP_RGBA, FP_COLOR, FP_PAL, FP_PAL_SMOOTH, FP_SPRITE, FP_PAL_KEY,
+	FP_SPRITE_SMOOTH, FP_PAL_KEY_SMOOTH, FP_COUNT };
 
 static rsxFragmentProgram *fp[FP_COUNT];
 static u32 fp_offset[FP_COUNT];
@@ -689,7 +690,8 @@ LoadPrograms(void)
 {
 	static const unsigned char *const fp_data[FP_COUNT] = {
 		r3d_fp_world_fpo, r3d_fp_smooth_fpo, r3d_fp_rgba_fpo, r3d_fp_color_fpo,
-		r3d_fp_pal_fpo, r3d_fp_pal_smooth_fpo, r3d_fp_sprite_fpo, r3d_fp_pal_key_fpo
+		r3d_fp_pal_fpo, r3d_fp_pal_smooth_fpo, r3d_fp_sprite_fpo, r3d_fp_pal_key_fpo,
+		r3d_fp_sprite_smooth_fpo, r3d_fp_pal_key_smooth_fpo
 	};
 	u32 size;
 	void *ucode;
@@ -1742,14 +1744,24 @@ GPU_DrawTris(const gpu_draw_t *d, const gpu_vert_t *v, int n)
 	else if (d->prog == GPU_PROG_SPRITE && d->tex)
 	{
 		/* [Postal] palette indexes and coverage, nearest (an index can't
-		   be filtered by the hardware) */
-		SetFP(FP_SPRITE);
+		   be filtered by the hardware); Smooth filters them in the shader
+		   (patch 24), which needs the texture's size */
+		SetFP(filter2d ? FP_SPRITE_SMOOTH : FP_SPRITE);
 		BindLut();
 
 		if (st_tex != d->tex)
 		{
 			BindTexture(0, &d->tex->gt, 0);
 			st_tex = d->tex;
+		}
+
+		if (filter2d)
+		{
+			texinfo[0] = (float)d->tex->w;
+			texinfo[1] = (float)d->tex->h;
+			texinfo[2] = 1.0f / d->tex->w;
+			texinfo[3] = 1.0f / d->tex->h;
+			SetVec(vp_texinfo, st_texinfo, &st_texinfo_ok, texinfo);
 		}
 
 		d->tex->last_frame = frame_no;
@@ -2107,6 +2119,14 @@ Screen8(const uint8_t *pixels)
 		pk[0] = (float)screen_key;
 		pk[1] = pk[2] = pk[3] = 0.0f;
 		SetVec(vp_params, st_params, &st_params_ok, pk);
+
+		/* Smooth (patch 24): filtered, its edges blended over the scene */
+		if (filter2d)
+		{
+			SetBlend(GPU_BLEND_ALPHA);
+			return FP_PAL_KEY_SMOOTH;
+		}
+
 		return FP_PAL_KEY;
 	}
 
@@ -2493,6 +2513,12 @@ GPU_DrawSprite(gpu_tex_t *t, float x, float y, float w, float h,
 			v[i].maxrow = 0.0f;
 			v[i].color = rgba;
 		}
+	}
+
+	/* Smooth: a sprite's edge is part covered (r3d_fp_sprite_smooth) */
+	if (filter2d && blend == GPU_BLEND_NONE)
+	{
+		blend = GPU_BLEND_ALPHA;
 	}
 
 	memset(&d, 0, sizeof(d));

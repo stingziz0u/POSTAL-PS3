@@ -126,6 +126,11 @@ void NO_TRACE PS3_Debug_ThreadStart(unsigned stack_size)
 
     stack_hi = (uintptr_t) &here + 4096;
     stack_lo = stack_hi - stack_size;
+
+    /* without USRDIR/logs.txt there is nowhere to dump to */
+    if (!ps3_log_on())
+        return;
+
     ps3_log("[debug] build de desarrollo: crumbs y ftrace activos");
 
     rc = sysThreadCreate(&tid, Watchdog, NULL, 1500, 64 * 1024, 0,
@@ -192,7 +197,7 @@ void NO_TRACE PS3_Debug_Dump(const char *why)
     FILE *f;
     unsigned n, first, i, depth = 0, lost = 0;
 
-    if (dumped++)
+    if (dumped++ || !ps3_log_on())
         return;
 
     f = fopen(PS3_LOG_FILE, "a");

@@ -49,6 +49,12 @@ void Ps3GpuScene_Dirty(RImage* pim, int16_t sX, int16_t sY, int16_t sW, int16_t 
 // Out of the level: nothing more to show, the textures go.
 void Ps3GpuScene_Drop(void);
 
+// Before a menu's color fade (PalTranOn): the scene once by the CPU into
+// the 8 bit screen, the RSX's off until the game renders again. pfnSnap
+// renders the scene (play.cpp sets it while a level plays, NULL after).
+void Ps3GpuScene_SetSnap(void (*pfnSnap)(void));
+void Ps3GpuScene_Flatten(void);
+
 #endif	// PLATFORM_PS3
 
 #endif	// PS3GPUSCENE_H

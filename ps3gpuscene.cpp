@@ -65,6 +65,7 @@ struct Entry
 	std::vector<Tile>	tiles;
 	uint32_t	ulLastUsed;
 	RImage*		pimBmp;				// decompressed copy, made for the X-ray only
+	std::vector<U8>	vCov;			// and its coverage (an FSPR8's holes)
 	};
 
 struct Item
@@ -88,6 +89,8 @@ bool							ms_bValid;			// there is a scene to show
 uint32_t					ms_ulFrame;
 uint32_t					ms_ulTexBytes;
 bool							ms_bHooked;
+bool							ms_bSoftware;		// a frame for the CPU (Ps3GpuScene_Flatten)
+void							(*ms_pfnSnap)(void);	// renders the scene again (play.cpp)
 
 }	// namespace
 
@@ -101,6 +104,7 @@ static void FreeEntry(Entry& e)
 		delete e.pimBmp;
 		e.pimBmp = NULL;
 		}
+	e.vCov.clear();
 	}
 
 static void FreeTransient(void)
@@ -117,9 +121,18 @@ static void ClearCache(void)
 	ms_cache.clear();
 	}
 
-// The image as BMP8: itself, or a decompressed copy in imOut.
-static bool AsBmp8(RImage* pim, RImage& imOut, const U8** ppu8, int32_t* plPitch)
+// The image as BMP8: itself, or a decompressed copy in imOut. A BMP8's
+// holes are index 0 (rspBlitT(0)); a compressed one (FSPR8) has its own,
+// and an index 0 in it is a pixel like any other (black outlines: trees,
+// buildings). For it, pvCov gets the coverage (0 a hole, 255 a pixel),
+// width x height: it is blitted twice, over 0 and over 255, and a hole is
+// what kept both (patch 24; before, its index 0 was a hole too).
+static bool AsBmp8(RImage* pim, RImage& imOut, const U8** ppu8, int32_t* plPitch,
+	std::vector<U8>* pvCov)
 	{
+	if (pvCov != NULL)
+		pvCov->clear();
+
 	if (pim->m_type == RImage::BMP8)
 		{
 		*ppu8		= pim->m_pData;
@@ -134,6 +147,26 @@ static bool AsBmp8(RImage* pim, RImage& imOut, const U8** ppu8, int32_t* plPitch
 		return false;
 	*ppu8		= imOut.m_pData;
 	*plPitch	= imOut.m_lPitch;
+
+	if (pvCov != NULL)
+		{
+		RImage	imOver;
+		if (imOver.CreateImage(pim->m_sWidth, pim->m_sHeight, RImage::BMP8) != 0)
+			return false;
+		memset(imOver.m_pData, 255, imOver.m_lPitch * imOver.m_sHeight);
+		if (rspBlit(pim, &imOver, 0, 0) != 0)
+			return false;
+		int16_t	sW	= pim->m_sWidth, sH = pim->m_sHeight;
+		pvCov->resize((size_t)sW * sH);
+		for (int16_t y = 0; y < sH; y++)
+			{
+			const U8*	p0	= imOut.m_pData + y * imOut.m_lPitch;
+			const U8*	p1	= imOver.m_pData + y * imOver.m_lPitch;
+			U8*			pc	= &(*pvCov)[(size_t)y * sW];
+			for (int16_t x = 0; x < sW; x++)
+				pc[x]	= (p0[x] == 0 && p1[x] == 255) ? 0 : 255;
+			}
+		}
 	return true;
 	}
 
@@ -143,11 +176,19 @@ static bool MakeEntry(Entry& e)
 	const U8*	pu8;
 	const U8*	pu8A	= NULL;
 	int32_t		lPitch, lAPitch	= 0;
+	std::vector<U8>	vCov;
 
-	if (!AsBmp8(e.pim, imBmp, &pu8, &lPitch))
+	// The coverage of a compressed image is its own (not its index 0),
+	// unless a mask gives it (fire, explosions).
+	if (!AsBmp8(e.pim, imBmp, &pu8, &lPitch, e.pimAlpha == NULL ? &vCov : NULL))
 		return false;
-	if (e.pimAlpha != NULL && !AsBmp8(e.pimAlpha, imAlpha, &pu8A, &lAPitch))
+	if (e.pimAlpha != NULL && !AsBmp8(e.pimAlpha, imAlpha, &pu8A, &lAPitch, NULL))
 		return false;
+	if (!vCov.empty())
+		{
+		pu8A		= &vCov[0];
+		lAPitch	= e.sW;
+		}
 
 	for (int16_t sY = 0; sY < e.sH; sY += TILE)
 		{
@@ -162,7 +203,8 @@ static bool MakeEntry(Entry& e)
 			const U8*	pu8TA	= NULL;
 			if (pu8A != NULL)
 				{
-				if (sX + t.sW > e.pimAlpha->m_sWidth || sY + t.sH > e.pimAlpha->m_sHeight)
+				if (e.pimAlpha != NULL
+					&& (sX + t.sW > e.pimAlpha->m_sWidth || sY + t.sH > e.pimAlpha->m_sHeight))
 					return false;
 				pu8TA	= pu8A + sY * lAPitch + sX;
 				}
@@ -277,7 +319,7 @@ static int Replay(int sx, int sy, int sw, int sh, int dx, int dy, int dw, int dh
 
 bool Ps3GpuScene_Want(RImage* pimDst)
 	{
-	if (g_GameSettings.m_sPs3Renderer == 0 || !GPU_Ready() || pimDst == NULL
+	if (g_GameSettings.m_sPs3Renderer == 0 || ms_bSoftware || !GPU_Ready() || pimDst == NULL
 		|| pimDst->m_pData == NULL || pimDst->m_pData != PS3_Display_Buffer())
 		return false;
 
@@ -367,9 +409,10 @@ void Ps3GpuScene_SpriteXRay(RImage* pimWall, int16_t sX, int16_t sY,
 		return;
 		}
 
-	// The wall's indexes (a copy kept for an FSPR8 wall).
+	// The wall's indexes (a copy kept for an FSPR8 wall, with its coverage).
 	const U8*	pu8;
 	int32_t		lPitch;
+	const U8*	pu8Cov	= NULL;
 	if (pimWall->m_type == RImage::BMP8)
 		{
 		pu8		= pimWall->m_pData;
@@ -382,7 +425,7 @@ void Ps3GpuScene_SpriteXRay(RImage* pimWall, int16_t sX, int16_t sY,
 			pe->pimBmp	= new RImage;
 			const U8*	pu8Tmp;
 			int32_t		lTmp;
-			if (!AsBmp8(pimWall, *pe->pimBmp, &pu8Tmp, &lTmp))
+			if (!AsBmp8(pimWall, *pe->pimBmp, &pu8Tmp, &lTmp, &pe->vCov))
 				{
 				delete pe->pimBmp;
 				pe->pimBmp	= NULL;
@@ -392,6 +435,8 @@ void Ps3GpuScene_SpriteXRay(RImage* pimWall, int16_t sX, int16_t sY,
 			}
 		pu8		= pe->pimBmp->m_pData;
 		lPitch	= pe->pimBmp->m_lPitch;
+		if (!pe->vCov.empty())
+			pu8Cov	= &pe->vCov[0];
 		}
 
 	// Around the mask: the wall as it is.
@@ -407,7 +452,8 @@ void Ps3GpuScene_SpriteXRay(RImage* pimWall, int16_t sX, int16_t sY,
 	vAlpha.resize((size_t)sW * sH);
 	for (int16_t y = 0; y < sH; y++)
 		{
-		const U8*	pWall	= pu8 + (y0 + y) * lPitch + x0;
+		const U8*	pWall	= pu8Cov ? pu8Cov + (size_t)(y0 + y) * pe->sW + x0
+										: pu8 + (y0 + y) * lPitch + x0;
 		const U8*	pMask	= pimXRay->m_pData + (y0 + y - sAlphaY) * pimXRay->m_lPitch + (x0 - sAlphaX);
 		U8*			pA		= &vAlpha[(size_t)y * sW];
 		for (int16_t x = 0; x < sW; x++)
@@ -460,6 +506,29 @@ void Ps3GpuScene_Dirty(RImage* pim, int16_t sX, int16_t sY, int16_t sW, int16_t 
 			}
 		i++;
 		}
+	}
+
+void Ps3GpuScene_SetSnap(void (*pfnSnap)(void))
+	{
+	ms_pfnSnap	= pfnSnap;
+	}
+
+// A menu's color fade (MenuTrans: PalTranOn) works on the 8 bit screen:
+// it moves its pixels to other indexes and changes the palette. The RSX's
+// scene isn't in it, and drawn with the faded palette its indexes were
+// other colors (the pause's background). The scene is rendered once more
+// by the CPU into the screen, as the software renderer does, and isn't
+// drawn by the RSX until the game renders again (patch 24).
+void Ps3GpuScene_Flatten(void)
+	{
+	if (!ms_bValid || ms_pfnSnap == NULL)
+		return;
+
+	ms_bSoftware	= true;
+	ms_pfnSnap();
+	ms_bSoftware	= false;
+	ms_bValid		= false;
+	ps3_logf("[gpu scene] a menu over the game: the scene in the 8 bit screen (CPU) until it plays again");
 	}
 
 void Ps3GpuScene_Drop(void)

@@ -136,7 +136,7 @@ PS3_Spu3D_Init(void)
 
 	if (s_n > 0)
 		return 0;
-	if (stat(PS3_USRDIR "/nospu3d.txt", &st) == 0)
+	if (ps3_log_on() && stat(PS3_USRDIR "/nospu3d.txt", &st) == 0)
 	{
 		ps3_log("[spu3d] USRDIR/nospu3d.txt: el 3D queda en la PPU");
 		return -1;

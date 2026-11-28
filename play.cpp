@@ -418,7 +418,8 @@ static int32_t Ps3TestAutoNextMs(void)
 	if (ms_lPs3TestAutoNextMs < 0)
 		{
 		ms_lPs3TestAutoNextMs	= 0;
-		FILE*	fp	= fopen(FullPathHD("autonext.txt"), "r");
+		// Patch 24: only with USRDIR/logs.txt, like the other test toggles.
+		FILE*	fp	= ps3_log_on() ? fopen(FullPathHD("autonext.txt"), "r") : NULL;
 		if (fp != NULL)
 			{
 			int	iSecs	= 0;
@@ -438,6 +439,16 @@ static int32_t Ps3TestAutoNextMs(void)
 static int Ps3GameplayView(void)
 	{
 	return (ms_bPs3InPlayLoop && GetCurrentMenu() == NULL) ? 1 : 0;
+	}
+
+// The scene rendered once more (Ps3GpuScene_Flatten, before a menu's color
+// fade): the camera of the level that is playing.
+static CCamera*	ms_pPs3Camera	= NULL;
+
+static void Ps3SnapScene(void)
+	{
+	if (ms_pPs3Camera != NULL)
+		ms_pPs3Camera->Snap();
 	}
 #endif
 
@@ -5094,6 +5105,8 @@ extern int16_t Play(										// Returns 0 if successfull, non-zero otherwise
 #if defined(PLATFORM_PS3)
 						// Pantalla de carga: ya no es el juego (recorte de 640x480).
 						ms_bPs3InPlayLoop	= false;
+						Ps3GpuScene_SetSnap(NULL);
+						ms_pPs3Camera		= NULL;
 						Ps3GpuScene_Drop();	// patch 23: fuera del nivel, nada del RSX bajo la pantalla
 						// Resolucion cambiada desde el menu de pausa: se aplica
 						// aca, antes de armar el nivel (vista, barras, camara).
@@ -5221,6 +5234,8 @@ extern int16_t Play(										// Returns 0 if successfull, non-zero otherwise
 #if defined(PLATFORM_PS3)
 									ms_bPs3InPlayLoop	= true;
 									g_pfnPS3GameplayView	= Ps3GameplayView;
+									ms_pPs3Camera			= info.Camera();
+									Ps3GpuScene_SetSnap(Ps3SnapScene);
 #endif
 									do	{
 
@@ -5468,6 +5483,8 @@ extern int16_t Play(										// Returns 0 if successfull, non-zero otherwise
 
 #if defined(PLATFORM_PS3)
 	ms_bPs3InPlayLoop	= false;
+	Ps3GpuScene_SetSnap(NULL);
+	ms_pPs3Camera		= NULL;
 	Ps3GpuScene_Drop();	// patch 23: fuera del nivel, nada del RSX bajo la pantalla
 #endif
 

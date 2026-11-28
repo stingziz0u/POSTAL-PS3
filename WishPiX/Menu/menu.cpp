@@ -255,6 +255,11 @@ static int16_t		ms_sPreMenuX;				// Location of ms_imPreMenu on screen.
 static int16_t		ms_sPreMenuY;				// Location of ms_imPreMenu on screen.
 
 static RImage*		ms_pimComposite	= NULL;	// Composite buffer.
+#if defined(PLATFORM_PS3)
+// Where the indicator was drawn last (screen), to erase it (patch 24).
+static RRect		ms_rcPs3Indicator;
+static bool			ms_bPs3Indicator	= false;
+#endif
 
 //////////////////////////////////////////////////////////////////////////////
 // Module specific (static) protos.
@@ -1512,8 +1517,44 @@ extern void DoMenuOutput(	// Returns nothing.
 	// If there is a current menu . . .
 	if (ms_pmenu != NULL)
 		{
+#if defined(PLATFORM_PS3)
+		// The indicator over a part of the menu that is a hole (left of the
+		// parchment, where Display's longer items put it) left a trail:
+		// nothing draws there again. What was under the menu goes back
+		// where the indicator was (patch 24).
+		if (ms_bPs3Indicator && ms_pimComposite != NULL && ms_imPreMenu.m_pData != NULL
+			&& pimDst != NULL && pimDst->m_pData == ms_pimComposite->m_pData)
+			{
+			RRect	rc	= ms_rcPs3Indicator;
+			RRect	rcBox(ms_msgbox.m_sX, ms_msgbox.m_sY, ms_imPreMenu.m_sWidth, ms_imPreMenu.m_sHeight);
+			if (rc.ClipTo(&rcBox) != -1 && rc.sW > 0 && rc.sH > 0)
+				{
+				rspLockBuffer();
+				rspBlit(
+					&ms_imPreMenu,						// Src.
+					pimDst,								// Dst.
+					rc.sX - ms_msgbox.m_sX,			// Src x.
+					rc.sY - ms_msgbox.m_sY,			// Src y.
+					rc.sX,								// Dst x.
+					rc.sY,								// Dst y.
+					rc.sW,								// Both.
+					rc.sH,								// Both.
+					NULL,									// Dst clip.
+					NULL);								// Src clip.
+				rspUnlockBuffer();
+				}
+			}
+#endif
 		// Draw msgbox.
 		ms_msgbox.Draw(pimDst);
+#if defined(PLATFORM_PS3)
+		ms_bPs3Indicator	= (ms_guiIndicator.m_im.m_pData != NULL
+			&& ms_guiIndicator.GetParent() == &ms_msgbox);
+		ms_rcPs3Indicator.sX	= ms_msgbox.m_sX + ms_guiIndicator.m_sX;
+		ms_rcPs3Indicator.sY	= ms_msgbox.m_sY + ms_guiIndicator.m_sY;
+		ms_rcPs3Indicator.sW	= ms_guiIndicator.m_im.m_sWidth;
+		ms_rcPs3Indicator.sH	= ms_guiIndicator.m_im.m_sHeight;
+#endif
 		}
 	}
 
@@ -1598,6 +1639,9 @@ extern int16_t StopMenu(void)		// Returns 0 on success.
 
 		// Clear current menu pointer.
 		ms_pmenu	= NULL;
+#if defined(PLATFORM_PS3)
+		ms_bPs3Indicator	= false;
+#endif
 
 		if (ms_pimComposite != NULL)
 			{

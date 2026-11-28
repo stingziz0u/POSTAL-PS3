@@ -46,7 +46,16 @@ static void log_lock_init(void)
 
 void ps3_log_init(void)
 {
+    FILE *on;
+
     if (s_log) return;
+
+    /* Patch 24: only with USRDIR/logs.txt (any content, even empty), as
+     * the other ports. Without it nothing is written to the HDD, and the
+     * test toggles (nospu3d.txt, autonext.txt...) aren't read either. */
+    on = fopen(PS3_USRDIR "/logs.txt", "r");
+    if (!on) return;
+    fclose(on);
 
     log_lock_init();
 
@@ -65,6 +74,11 @@ void ps3_log_init(void)
                 (int)PS3_PATCHLEVEL, __DATE__, __TIME__);
         fflush(s_log);
     }
+}
+
+int ps3_log_on(void)
+{
+    return s_log != NULL;
 }
 
 static void log_write_locked(const char *msg)

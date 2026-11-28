@@ -440,7 +440,8 @@ int main(int argc, char** argv)
 			"Classic) to:",
 			"  /dev_hdd0/game/" PS3_APPID "/USRDIR/",
 			"",
-			"Details: USRDIR/postal_log.txt",
+			"Details: put an empty logs.txt in USRDIR,",
+			"run it again and see USRDIR/postal_log.txt",
 			"",
 			"Press X to go back to the XMB.",
 			};

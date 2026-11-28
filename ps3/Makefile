@@ -223,8 +223,11 @@ ifeq ($(PS3_TEST),1)
 DEFINES += -DPS3_TEST
 endif
 
-# Build de desarrollo por defecto (ver mas abajo, FTRACE_OBJS).
-PS3_DEBUG ?= 1
+# Patch 24: por defecto el build de release (sin -finstrument-functions,
+# que cuesta en cada llamada). El rastro de crash con funciones es
+# make -C ps3 PS3_DEBUG=1 (ver FTRACE_OBJS). En los dos, el log, el rastro y
+# los .txt de prueba solo con USRDIR/logs.txt.
+PS3_DEBUG ?= 0
 ifeq ($(PS3_DEBUG),1)
 DEFINES += -DPS3_DEBUG
 endif
@@ -244,10 +247,10 @@ MINTOC_OBJS  := $(filter-out $(foreach d,$(FASTTOC_DIRS),$(OBJDIR)/$(d)/%),$(ENG
 $(MINTOC_OBJS): ENGINE_CXXFLAGS += -mminimal-toc
 
 #----------------------------------------------------------------------------
-# Build de desarrollo (por defecto): rastro de crash (ps3_debug.c, 3.201).
-# El codigo del juego, WishPiX y ORANGE van con -finstrument-functions; el
-# blit, el 3D y el mezclador no (corren todo el frame). Para el release:
-#   make -C ps3 PS3_DEBUG=0
+# Build de desarrollo (make -C ps3 PS3_DEBUG=1): rastro de crash
+# (ps3_debug.c, 3.201). El codigo del juego, WishPiX y ORANGE van con
+# -finstrument-functions; el blit, el 3D y el mezclador no (corren todo el
+# frame). Objetos de otro build: rm -rf ps3/obj antes de cambiar.
 #----------------------------------------------------------------------------
 ifeq ($(PS3_DEBUG),1)
 FTRACE_OBJS := $(addprefix $(OBJDIR)/,$(GAME_SRCS:.cpp=.o) $(WISHPIX_SRCS:.cpp=.o)) \

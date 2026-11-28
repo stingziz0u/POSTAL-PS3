@@ -1,0 +1,36 @@
+/* Postal-PS3 (patch 24): r3d_fp_sprite, filtered (Display > Filter: Smooth).
+   The four nearest texels go through the palette and are blended in
+   color, each weighed by its coverage: a hole adds nothing, so the edge of
+   a sprite fades into what is under it instead of taking the hole's index.
+   The result's alpha is the covered part (drawn with alpha blending).
+   texinfo is the texture's (width, height, 1 / width, 1 / height). At 1:1
+   every pixel falls on a texel's center: the same as unfiltered. */
+#include "r3d_common.cgh"
+
+void main(float4 color : COLOR0, float2 tc0 : TEXCOORD0, float4 texinfo : TEXCOORD3,
+          uniform sampler2D tex : TEXUNIT0, uniform sampler2D lut : TEXUNIT1,
+          out float4 oColor : COLOR)
+{
+    float2 t = tc0 * texinfo.xy - 0.5;
+    float2 i0 = floor(t);
+    float2 f = t - i0;
+    float2 a = clamp((i0 + 0.5) * texinfo.zw, 0.5 * texinfo.zw, 1.0 - 0.5 * texinfo.zw);
+    float2 b = clamp((i0 + 1.5) * texinfo.zw, 0.5 * texinfo.zw, 1.0 - 0.5 * texinfo.zw);
+    float4 s00 = tex2D(tex, float2(a.x, a.y));
+    float4 s10 = tex2D(tex, float2(b.x, a.y));
+    float4 s01 = tex2D(tex, float2(a.x, b.y));
+    float4 s11 = tex2D(tex, float2(b.x, b.y));
+    float w00 = (1.0 - f.x) * (1.0 - f.y) * s00.a;
+    float w10 = f.x * (1.0 - f.y) * s10.a;
+    float w01 = (1.0 - f.x) * f.y * s01.a;
+    float w11 = f.x * f.y * s11.a;
+    float w = w00 + w10 + w01 + w11;
+    float3 c;
+
+    if (w < (0.5 / 255.0))
+        discard;
+
+    c = Lut(lut, s00.r, 0.0).rgb * w00 + Lut(lut, s10.r, 0.0).rgb * w10
+      + Lut(lut, s01.r, 0.0).rgb * w01 + Lut(lut, s11.r, 0.0).rgb * w11;
+    oColor = float4((c / w) * color.rgb, color.a * w);
+}

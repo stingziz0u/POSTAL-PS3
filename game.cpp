@@ -573,6 +573,9 @@
 #include "update.h"
 #include "gameedit.h"
 #include "MenuTrans.h"
+#if defined(PLATFORM_PS3)
+#include "ps3gpuscene.h"
+#endif
 #include "SampleMaster.h"
 #include "net.h"
 #include "NetDlg.h"
@@ -4257,6 +4260,12 @@ extern void PalTranOn(
 	{
 	if (lTime == -1)
 		lTime = NORMAL_PAL_TRAN_TIME;
+
+#if defined(PLATFORM_PS3)
+	// The fade works on the 8 bit screen: the RSX's scene goes into it first
+	// (patch 24).
+	Ps3GpuScene_Flatten();
+#endif
 
 	StartMenuTrans(lTime);
 
