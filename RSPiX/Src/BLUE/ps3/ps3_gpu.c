@@ -2150,6 +2150,8 @@ Screen8(const uint8_t *pixels)
 {
 	u8 *img = (u8 *)scr_img[cur];
 	u32 pitch = SCREEN_MAX_W;
+	u32 tex_offset = scr_img_offset[cur];
+	u8 tex_location = GCM_LOCATION_RSX;
 	gcmTexture gt;
 	float ti[4];
 	int y;
@@ -2157,14 +2159,18 @@ Screen8(const uint8_t *pixels)
 
 	if (stage_ok && scr_w * scr_h <= STAGE_SIZE)
 	{
-		/* patch 28: to the staging copy, then the RSX's DMA to the texture */
+		/* patch 28b: the texture is the copy in main memory (the IO buffer's
+		   tail, like the vertex ring): the PPU no longer writes the VRAM and
+		   the RSX reads it from there. Patch 28's RSX DMA (memory to memory)
+		   hung the RSX on the first frame. Frame cur's copy is free like its
+		   ring segment: its frame was flipped already. */
 		u8 *st = stage[cur];
 
 		memcpy(st, pixels, (size_t)scr_w * scr_h);
 		Overlay8(st, (u32)scr_w);
-		rsxSetTransferData(ctx, GCM_TRANSFER_MAIN_TO_LOCAL, scr_img_offset[cur], pitch,
-				stage_offset[cur], (u32)scr_w, (u32)scr_w, (u32)scr_h);
-		rsxInvalidateTextureCache(ctx, GCM_INVALIDATE_TEXTURE);
+		pitch = (u32)scr_w;
+		tex_offset = stage_offset[cur];
+		tex_location = GCM_LOCATION_CELL;
 	}
 	else
 	{
@@ -2195,9 +2201,9 @@ Screen8(const uint8_t *pixels)
 	gt.width = (u16)scr_w;
 	gt.height = (u16)scr_h;
 	gt.depth = 1;
-	gt.location = GCM_LOCATION_RSX;
+	gt.location = tex_location;
 	gt.pitch = pitch;
-	gt.offset = scr_img_offset[cur];
+	gt.offset = tex_offset;
 
 	BindTexture(0, &gt, 0);
 	st_tex = NULL;
@@ -2386,7 +2392,7 @@ GPU_EndFrame(void)
 						1000.0 / ms, lock30 ? " (locked 30)" : "", ms,
 						prof_wait_us / 1000.0 / window_frames,
 						prof_lock_us / 1000.0 / window_frames,
-						prof_screen_us / 1000.0 / window_frames, stage_ok ? "RSX DMA" : "PPU",
+						prof_screen_us / 1000.0 / window_frames, stage_ok ? "main memory" : "VRAM",
 						prof_draws / window_frames, prof_verts / window_frames,
 						(unsigned)(vram_used >> 10));
 			}
