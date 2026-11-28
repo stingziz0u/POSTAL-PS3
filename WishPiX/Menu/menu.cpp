@@ -1523,7 +1523,8 @@ extern void DoMenuOutput(	// Returns nothing.
 		// nothing draws there again. What was under the menu goes back
 		// where the indicator was (patch 24).
 		if (ms_bPs3Indicator && ms_pimComposite != NULL && ms_imPreMenu.m_pData != NULL
-			&& pimDst != NULL && pimDst->m_pData == ms_pimComposite->m_pData)
+			&& pimDst != NULL
+			&& (pimDst == ms_pimComposite || pimDst->m_pData == ms_pimComposite->m_pData))
 			{
 			RRect	rc	= ms_rcPs3Indicator;
 			RRect	rcBox(ms_msgbox.m_sX, ms_msgbox.m_sY, ms_imPreMenu.m_sWidth, ms_imPreMenu.m_sHeight);
@@ -1548,7 +1549,9 @@ extern void DoMenuOutput(	// Returns nothing.
 		// Draw msgbox.
 		ms_msgbox.Draw(pimDst);
 #if defined(PLATFORM_PS3)
-		ms_bPs3Indicator	= (ms_guiIndicator.m_im.m_pData != NULL
+		// (its image is compressed, FSPR8: no m_pData, patch 25)
+		ms_bPs3Indicator	= (ms_guiIndicator.m_im.m_sWidth > 0
+			&& ms_guiIndicator.m_sVisible != FALSE
 			&& ms_guiIndicator.GetParent() == &ms_msgbox);
 		ms_rcPs3Indicator.sX	= ms_msgbox.m_sX + ms_guiIndicator.m_sX;
 		ms_rcPs3Indicator.sY	= ms_msgbox.m_sY + ms_guiIndicator.m_sY;

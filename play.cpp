@@ -447,8 +447,15 @@ static CCamera*	ms_pPs3Camera	= NULL;
 
 static void Ps3SnapScene(void)
 	{
+	// The menu calls it with the screen unlocked: without the lock its data
+	// is NULL, every blit failed and the 3D wrote through it (the crash on
+	// pausing, patch 25).
 	if (ms_pPs3Camera != NULL)
+		{
+		rspLockBuffer();
 		ms_pPs3Camera->Snap();
+		rspUnlockBuffer();
+		}
 	}
 #endif
 

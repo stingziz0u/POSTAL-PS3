@@ -58,8 +58,8 @@ struct Entry
 	{
 	RImage*		pim;
 	RImage*		pimAlpha;
-	U8*			pData;				// as when made: another one means another image
-	U8*			pAlphaData;
+	const void*	pData;				// as when made: another one means another image
+	const void*	pAlphaData;
 	int16_t		sW, sH;
 	int16_t		sType;
 	std::vector<Tile>	tiles;
@@ -219,15 +219,27 @@ static bool MakeEntry(Entry& e)
 	return true;
 	}
 
+// An image's data: a compressed one (FSPR8) has none in m_pData, its
+// lines are in m_pSpecial (patch 25: before, those were skipped, and the
+// trees, the houses and every building layer weren't drawn).
+static const void* ImageData(const RImage* pim)
+	{
+	if (pim == NULL)
+		return NULL;
+	return (pim->m_type == RImage::BMP8) ? (const void*)pim->m_pData : (const void*)pim->m_pSpecial;
+	}
+
 static Entry* GetEntry(RImage* pim, RImage* pimAlpha)
 	{
-	if (pim == NULL || pim->m_pData == NULL || pim->m_sWidth <= 0 || pim->m_sHeight <= 0)
+	if (ImageData(pim) == NULL || pim->m_sWidth <= 0 || pim->m_sHeight <= 0)
+		return NULL;
+	if (pimAlpha != NULL && ImageData(pimAlpha) == NULL)
 		return NULL;
 
 	Entry&	e	= ms_cache[Key(pim, pimAlpha)];
-	if (e.pim == pim && e.pData == pim->m_pData && e.sW == pim->m_sWidth && e.sH == pim->m_sHeight
+	if (e.pim == pim && e.pData == ImageData(pim) && e.sW == pim->m_sWidth && e.sH == pim->m_sHeight
 		&& e.sType == (int16_t)pim->m_type
-		&& (pimAlpha == NULL || e.pAlphaData == pimAlpha->m_pData)
+		&& (pimAlpha == NULL || e.pAlphaData == ImageData(pimAlpha))
 		&& !e.tiles.empty())
 		{
 		e.ulLastUsed	= ms_ulFrame;
@@ -238,8 +250,8 @@ static Entry* GetEntry(RImage* pim, RImage* pimAlpha)
 	FreeEntry(e);
 	e.pim			= pim;
 	e.pimAlpha	= pimAlpha;
-	e.pData		= pim->m_pData;
-	e.pAlphaData	= pimAlpha ? pimAlpha->m_pData : NULL;
+	e.pData		= ImageData(pim);
+	e.pAlphaData	= ImageData(pimAlpha);
 	e.sW			= pim->m_sWidth;
 	e.sH			= pim->m_sHeight;
 	e.sType		= (int16_t)pim->m_type;
