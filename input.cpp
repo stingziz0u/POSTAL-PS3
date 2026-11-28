@@ -670,11 +670,24 @@ extern bool InputIsDemoOver(void)
 	return bOver;
 }
 
+#if defined(PLATFORM_PS3)
+// Postal-PS3 (patch 28): X-Ray All del mando (R3 por defecto). Se toma el
+// flanco (apretar, no mantener) y play.cpp lo consume junto al F3.
+bool			g_bPs3XRayPressed	= false;
+static bool	ms_bPs3XRayHeld		= false;
+#endif
+
 // Simply returns TRUE or FALSE to say whether we should throw out a NextWeapon/PrevWeapon input or not.
 bool CanCycleThroughWeapons()
 {
+#if defined(PLATFORM_PS3)
+// Postal-PS3 (patch 28): half the wait between weapon changes (L1 / R1).
+#define WEAPON_SWITCH_HOLD_TIME 375
+#define WEAPON_SWITCH_CYCLE_TIME 175
+#else
 #define WEAPON_SWITCH_HOLD_TIME 750
 #define WEAPON_SWITCH_CYCLE_TIME 350
+#endif
 	static int32_t lLastWeaponSwitchTime = 0;
 	static bool bFastWeaponSwitching = false;
 	int32_t lCurTime = rspGetMilliseconds();
@@ -977,6 +990,16 @@ extern UINPUT GetLocalInput(				// Returns local input.
 
 			U32	u32Axes	= 0;
 			rspGetJoyState(0, &u32Buttons, &u32Axes);	
+
+#if defined(PLATFORM_PS3)
+			{
+			U32	u32XRay	= g_InputSettings.m_asPlayJoyButtons[CInputSettings::XRayAll];
+			bool	bHeld		= (u32XRay != 0) && ((u32Buttons & u32XRay) == u32XRay);
+			if (bHeld && !ms_bPs3XRayHeld)
+				g_bPs3XRayPressed	= true;
+			ms_bPs3XRayHeld	= bHeld;
+			}
+#endif
 
 #if defined(ALLOW_TWINSTICK)
 			//if ((u32Axes & RSP_JOY_Y_NEG) || (u32Axes & RSP_JOY_Y_POS) || (u32Axes & RSP_JOY_X_NEG) || (u32Axes & RSP_JOY_X_POS))

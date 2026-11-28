@@ -129,6 +129,9 @@ class CInputSettings : CSettings
 			Weapon8,
 			Weapon9,
 			Weapon10,
+#if defined(PLATFORM_PS3)
+			XRayAll,		// Postal-PS3: F3 en el teclado (sin tecla propia aca).
+#endif
 
 			NumInputFunctions
 			} InputFunction;

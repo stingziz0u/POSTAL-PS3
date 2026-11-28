@@ -219,6 +219,8 @@ static const int16_t ms_asPs3JoyFuncs[] =
 	CInputSettings::Execute,
 	CInputSettings::NextMap,
 	CInputSettings::Suicide,
+	CInputSettings::XRayAll,
+	CInputSettings::Run,
 	CInputSettings::Up,
 	CInputSettings::Down,
 	CInputSettings::MoveLeft,

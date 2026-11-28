@@ -216,7 +216,18 @@ TraceDraw(const gpu_draw_t *d, const gpu_vert_t *v, int n, const float *params,
 			(unsigned)v[0].color, cw);
 }
 #endif
-static u64 prof_wait_us, prof_lock_us;
+static u64 prof_wait_us, prof_lock_us, prof_screen_us;
+
+/* [Postal] patch 28: the 8 bit screen's staging copies, one per frame in
+   flight like the vertex ring, in the IO buffer's last 3 MB (main memory
+   the RSX reads). The PPU copies the engine's screen there (cached main
+   memory, no flushes) and the RSX's DMA takes it to its texture in video
+   memory, instead of the PPU writing video memory and flushing it line by
+   line. */
+#define STAGE_SIZE      (1280 * 720)
+static u8 *stage[FB_COUNT];
+static u32 stage_offset[FB_COUNT];
+static int stage_ok;
 static u32 prof_draws, prof_verts;
 
 /* ================================================================ */
@@ -859,6 +870,22 @@ GPU_Init(void)
 	{
 		PS3_GPU_Log("[gpu] FATAL: the vertex ring has no RSX offset");
 		return -1;
+	}
+
+	{
+		int i;
+
+		stage_ok = 1;
+
+		for (i = 0; i < FB_COUNT; i++)
+		{
+			stage[i] = (u8 *)io_buffer + RSX_CB_SIZE + RING_SEGMENTS * RING_SEG_SIZE + i * STAGE_SIZE;
+
+			if (rsxAddressToOffset(stage[i], &stage_offset[i]) != 0)
+			{
+				stage_ok = 0;
+			}
+		}
 	}
 
 	if (LoadPrograms() != 0 || VramInit() != 0)
@@ -2126,21 +2153,38 @@ Screen8(const uint8_t *pixels)
 	gcmTexture gt;
 	float ti[4];
 	int y;
+	u64 t0 = sysGetSystemTime();
 
-	if (scr_w == (int)pitch)
+	if (stage_ok && scr_w * scr_h <= STAGE_SIZE)
 	{
-		memcpy(img, pixels, (size_t)scr_w * scr_h);
+		/* patch 28: to the staging copy, then the RSX's DMA to the texture */
+		u8 *st = stage[cur];
+
+		memcpy(st, pixels, (size_t)scr_w * scr_h);
+		Overlay8(st, (u32)scr_w);
+		rsxSetTransferData(ctx, GCM_TRANSFER_MAIN_TO_LOCAL, scr_img_offset[cur], pitch,
+				stage_offset[cur], (u32)scr_w, (u32)scr_w, (u32)scr_h);
+		rsxInvalidateTextureCache(ctx, GCM_INVALIDATE_TEXTURE);
 	}
 	else
 	{
-		for (y = 0; y < scr_h; y++)
+		if (scr_w == (int)pitch)
 		{
-			memcpy(img + y * pitch, pixels + y * scr_w, (size_t)scr_w);
+			memcpy(img, pixels, (size_t)scr_w * scr_h);
 		}
+		else
+		{
+			for (y = 0; y < scr_h; y++)
+			{
+				memcpy(img + y * pitch, pixels + y * scr_w, (size_t)scr_w);
+			}
+		}
+
+		Overlay8(img, pitch);
+		FlushRange(img, pitch * (u32)scr_h);
 	}
 
-	Overlay8(img, pitch);
-	FlushRange(img, pitch * (u32)scr_h);
+	prof_screen_us += sysGetSystemTime() - t0;
 
 	memset(&gt, 0, sizeof(gt));
 	gt.format = GCM_TEXTURE_FORMAT_B8 | GCM_TEXTURE_FORMAT_LIN;
@@ -2337,18 +2381,19 @@ GPU_EndFrame(void)
 			{
 				double ms = (double)(now - window_start) / 1000.0 / window_frames;
 
-				PS3_GPU_Log("[gpu] %.1f fps%s: frame %.1f ms, wait %.1f, lock %.1f; "
+				PS3_GPU_Log("[gpu] %.1f fps%s: frame %.1f ms, wait %.1f, lock %.1f, screen %.2f (%s); "
 						"%u draws, %u verts per frame; textures %u KB",
 						1000.0 / ms, lock30 ? " (locked 30)" : "", ms,
 						prof_wait_us / 1000.0 / window_frames,
 						prof_lock_us / 1000.0 / window_frames,
+						prof_screen_us / 1000.0 / window_frames, stage_ok ? "RSX DMA" : "PPU",
 						prof_draws / window_frames, prof_verts / window_frames,
 						(unsigned)(vram_used >> 10));
 			}
 
 			window_start = now;
 			window_frames = 0;
-			prof_wait_us = prof_lock_us = 0;
+			prof_wait_us = prof_lock_us = prof_screen_us = 0;
 			prof_draws = prof_verts = 0;
 		}
 	}

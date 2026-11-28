@@ -5597,11 +5597,74 @@ void CDude::ShowTarget(void)
 }
 */
 
+#if defined(PLATFORM_PS3)
+////////////////////////////////////////////////////////////////////////////////
+// Postal-PS3 (patch 28): L1 / R1 go through the weapons in the toolbar's
+// order, left to right. The enum's isn't it: its mines are Proximity,
+// Timed, Remote, Betty while the toolbar shows Betty, Proximity, Timed
+// (one press went right, the next left). Death Wad and Double Barrel
+// aren't on the toolbar; they stay last, as in the enum.
+////////////////////////////////////////////////////////////////////////////////
+static const CDude::WeaponType ms_aePs3WeaponOrder[] =
+	{
+	CDude::SemiAutomatic,
+	CDude::ShotGun,
+	CDude::SprayCannon,
+	CDude::Grenade,
+	CDude::Rocket,
+	CDude::Heatseeker,
+	CDude::FireBomb,
+	CDude::Napalm,
+	CDude::FlameThrower,
+	CDude::BouncingBettyMine,
+	CDude::ProximityMine,
+	CDude::TimedMine,
+	CDude::DeathWad,
+	CDude::DoubleBarrel,
+	};
+
+#define PS3_NUM_WEAPON_ORDER	((int16_t)(sizeof(ms_aePs3WeaponOrder) / sizeof(ms_aePs3WeaponOrder[0])))
+
+static void Ps3CycleWeapon(CDude* pdude, int16_t sDir)
+	{
+	// Where the current one is (none: before the first / after the last).
+	int16_t	sPos	= -1;
+	for (int16_t i = 0; i < PS3_NUM_WEAPON_ORDER; i++)
+		{
+		if (ms_aePs3WeaponOrder[i] == pdude->GetCurrentWeapon())
+			{
+			sPos	= i;
+			break;
+			}
+		}
+	if (sPos < 0)
+		sPos	= (sDir > 0) ? -1 : PS3_NUM_WEAPON_ORDER;
+
+	for (int16_t sTried = 0; sTried < PS3_NUM_WEAPON_ORDER; sTried++)
+		{
+		sPos	+= sDir;
+		if (sPos >= PS3_NUM_WEAPON_ORDER)
+			sPos	= 0;
+		if (sPos < 0)
+			sPos	= PS3_NUM_WEAPON_ORDER - 1;
+		if (pdude->SetWeapon(ms_aePs3WeaponOrder[sPos], false) == true)
+			return;
+		}
+
+	pdude->SetWeapon(CDude::NoWeapon, false);
+	}
+#endif
+
 ////////////////////////////////////////////////////////////////////////////////
 // Next weapon please.
 ////////////////////////////////////////////////////////////////////////////////
 void CDude::NextWeapon(void)
 	{
+#if defined(PLATFORM_PS3)
+	Ps3CycleWeapon(this, 1);
+	PlaySample(g_smidLoadedWeapon, SampleMaster::UserFeedBack);
+	return;
+#endif
 	int16_t	sNumTried	= 0;
 	int16_t	sCurWeapon	= m_weapontypeCur;
 
@@ -5632,6 +5695,11 @@ void CDude::NextWeapon(void)
 ////////////////////////////////////////////////////////////////////////////////
 void CDude::PrevWeapon(void)
 	{
+#if defined(PLATFORM_PS3)
+	Ps3CycleWeapon(this, -1);
+	PlaySample(g_smidLoadedWeapon, SampleMaster::UserFeedBack);
+	return;
+#endif
 	int16_t	sNumTried	= 0;
 	int16_t	sCurWeapon	= m_weapontypeCur;
 

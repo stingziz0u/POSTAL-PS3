@@ -3095,8 +3095,15 @@ class CPlayInput : public CPlay
 							// run of the game.
 
 							// If xray all pressed . . .
+#if defined(PLATFORM_PS3)
+							extern bool g_bPs3XRayPressed;	// input.cpp: R3 (o lo que diga Buttons).
+							if (m_pau8KeyStatus[KEY_XRAY_ALL] || g_bPs3XRayPressed)
+								{
+								g_bPs3XRayPressed	= false;
+#else
 							if (m_pau8KeyStatus[KEY_XRAY_ALL])
 								{
+#endif
 								// Toggle user choice for XRay all.
 								pinfo->m_bXRayAll	= !pinfo->m_bXRayAll;
 								// Set new value to the scene.

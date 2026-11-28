@@ -171,6 +171,9 @@ CInputSettings::InputInfo	CInputSettings::ms_ainputinfoOld[CInputSettings::NumIn
 		{	"Napalm",			"Napalm",			RSP_SK_8,			0,										0,								},
 		{	"Flamer",			"Flamer",			RSP_SK_9,			0,										0,								},
 		{	"Mines",			"Mines",			RSP_SK_0,			0,										0,								},
+#if defined(PLATFORM_PS3)
+		{	"X-Ray All",		"XRayAll",			0,					0,										0,								},
+#endif
 	};
 
 
@@ -215,6 +218,9 @@ CInputSettings::InputInfo	CInputSettings::ms_ainputinfo[CInputSettings::NumInput
 		{	"Napalm",			"Napalm",			RSP_SK_8,			0,										0,								},
 		{	"Flamer",			"Flamer",			RSP_SK_9,			0,										0,								},
 		{	"Mines",			"Mines",			RSP_SK_0,			0,										0,								},
+#if defined(PLATFORM_PS3)
+		{	"X-Ray All",		"XRayAll",			0,					0,										0,								},
+#endif
 	};
 
 //////////////////////////////////////////////////////////////////////////////
@@ -235,12 +241,14 @@ CInputSettings::InputInfo	CInputSettings::ms_ainputinfo[CInputSettings::NumInput
 //	Cruz = revivir (Rejuvenate)	Cuadrado = ejecutar
 //	Circulo = siguiente nivel		Triangulo = guardar el arma
 //	Select = suicidio (no es un boton que se apriete sin querer)
+//	L3 = caminar (mantener; por defecto se corre, como el Shift del 2015)
+//	R3 = rayos X a todos (F3 en la PC)
 //	Start = pausa (fijo)
 //
 // PS3_JOY_LAYOUT: si el POSTAL.INI tiene un layout guardado de una version
 // anterior, se reemplaza por este (y despues el usuario lo cambia a gusto).
 //////////////////////////////////////////////////////////////////////////////
-#define PS3_JOY_LAYOUT	1
+#define PS3_JOY_LAYOUT	2
 
 static void Ps3SetJoyDefaults(CInputSettings::InputInfo* pinfo)
 	{
@@ -260,6 +268,8 @@ static void Ps3SetJoyDefaults(CInputSettings::InputInfo* pinfo)
 	pinfo[CInputSettings::Suicide].sDefJoyButtons		= RSP_JOY_BUT_5;	// Select
 	pinfo[CInputSettings::NextWeapon].sDefJoyButtons	= RSP_JOY_BUT_11;	// R1
 	pinfo[CInputSettings::PrevWeapon].sDefJoyButtons	= RSP_JOY_BUT_10;	// L1
+	pinfo[CInputSettings::Run].sDefJoyButtons			= RSP_JOY_BUT_8;	// L3
+	pinfo[CInputSettings::XRayAll].sDefJoyButtons		= RSP_JOY_BUT_9;	// R3
 
 	// Nombres en el menu del mando (el original dice solo "Up", "Left"...).
 	pinfo[CInputSettings::Up].pszDescription			= (char*)"Move Up";
