@@ -15,9 +15,13 @@
 //  - The X-ray (a wall in front of the Dude) is the wall in pieces: around
 //    the mask as it is, under it a texture of this frame with the mask as
 //    alpha.
-//  - 3D characters are still drawn by the CPU, each into the clip buffer
-//    (CScene::Render3D's indirect way): that piece goes as a texture of
-//    this frame, in its place among the sprites.
+//  - 3D characters (patch 26): the CPU transforms their points as always
+//    (the game needs them); their triangles are drawn by the RSX, in their
+//    place among the sprites, as RSPiX's DrawTri_ZColorFog: each pixel
+//    takes its index from the light table (a 256 x 256 texture per RAlpha)
+//    by its depth. Each 3D tree (a character and what it carries) has its
+//    own depth, cleared in its Z buffer's rect before it, as the CPU
+//    clears its Z buffer.
 //  - The bodies the game paints into the background (DeadRender3D) update
 //    the part of its texture they touch.
 //
@@ -68,13 +72,37 @@ struct Entry
 	std::vector<U8>	vCov;			// and its coverage (an FSPR8's holes)
 	};
 
+enum { ITEM_SPRITE, ITEM_MESH, ITEM_TREE };
+
 struct Item
 	{
 	gpu_tex_t*	ptex;
-	float			x, y, w, h;
+	float			x, y, w, h;		// ITEM_TREE: the rect to clear
 	float			u0, v0, u1, v1;
 	uint32_t	rgba;
 	int			blend;
+	int			kind;					// ITEM_*
+	uint32_t	mesh;					// ITEM_MESH: index in ms_meshes
+	};
+
+// A 3D sprite's triangles (patch 26).
+struct Mesh
+	{
+	uint32_t	pt0, nPts;			// in ms_pts (x, y, z each)
+	uint32_t	tri0, nTris;		// in ms_tris (3 each) and ms_cols (1 each)
+	gpu_tex_t*	plight;			// its light table
+	float			fog;				// fog offset
+	float			ox, oy;			// screen = point + this
+	int16_t		cx, cy, cw, ch;	// only drawn here
+	bool			cull;				// no fog: RPipeLine::NotCulled
+	};
+
+// A light table (RAlpha) as a texture: row = color, column = light index.
+struct Light
+	{
+	gpu_tex_t*	ptex;
+	const U8*	rows[3];			// rows 0, 128 and 255 when made
+	int16_t		sDepth;
 	};
 
 typedef std::pair<RImage*, RImage*>	Key;
@@ -90,6 +118,13 @@ uint32_t					ms_ulFrame;
 uint32_t					ms_ulTexBytes;
 bool							ms_bHooked;
 bool							ms_bSoftware;		// a frame for the CPU (Ps3GpuScene_Flatten)
+std::vector<Mesh>			ms_meshes;			// this frame's 3D (patch 26)
+std::vector<float>		ms_pts;
+std::vector<uint16_t>	ms_tris;
+std::vector<U8>			ms_cols;
+std::map<const RAlpha*, Light>	ms_lights;
+gpu_tex_t*					ms_pFlat;			// no fog: row c is all c
+uint32_t					ms_ulTris;			// triangles drawn (the log)
 void							(*ms_pfnSnap)(void);	// renders the scene again (play.cpp)
 
 }	// namespace
@@ -114,11 +149,130 @@ static void FreeTransient(void)
 	ms_transient.clear();
 	}
 
+static void ClearLights(void)
+	{
+	for (std::map<const RAlpha*, Light>::iterator i = ms_lights.begin(); i != ms_lights.end(); i++)
+		GPU_TexFree(i->second.ptex);
+	ms_lights.clear();
+	}
+
 static void ClearCache(void)
 	{
 	for (Cache::iterator i = ms_cache.begin(); i != ms_cache.end(); i++)
 		FreeEntry(i->second);
 	ms_cache.clear();
+	ClearLights();
+	}
+
+static void ClearMeshes(void)
+	{
+	ms_meshes.clear();
+	ms_pts.clear();
+	ms_tris.clear();
+	ms_cols.clear();
+	}
+
+// The light table as a texture, made once (again if its rows changed). As
+// the SPU's copy: rows shorter than 256 go on with their last entry.
+static gpu_tex_t* LightTex(const RAlpha* plight)
+	{
+	if (plight == NULL)
+		{
+		if (ms_pFlat == NULL)
+			{
+			std::vector<U8>	v(65536);
+			for (int c = 0; c < 256; c++)
+				memset(&v[c * 256], c, 256);
+			ms_pFlat	= GPU_TexCreate8(256, 256, &v[0], 256, NULL, 0, -1);
+			}
+		return ms_pFlat;
+		}
+
+	Light&	l	= ms_lights[plight];
+	if (l.ptex != NULL && l.sDepth == plight->m_sAlphaDepth && l.rows[0] == plight->m_pAlphas[0]
+		&& l.rows[1] == plight->m_pAlphas[128] && l.rows[2] == plight->m_pAlphas[255])
+		return l.ptex;
+
+	if (l.ptex != NULL)
+		GPU_TexFree(l.ptex);
+	std::vector<U8>	v(65536);
+	int	n	= plight->m_sAlphaDepth < 0 ? 0 : (plight->m_sAlphaDepth > 256 ? 256 : plight->m_sAlphaDepth);
+	for (int c = 0; c < 256; c++)
+		{
+		U8*			d	= &v[c * 256];
+		const U8*	r	= plight->m_pAlphas[c];
+		if (r == NULL || n == 0)
+			continue;
+		memcpy(d, r, n);
+		if (n < 256)
+			memset(d + n, r[n - 1], 256 - n);
+		}
+	l.ptex	= GPU_TexCreate8(256, 256, &v[0], 256, NULL, 0, -1);
+	l.rows[0]	= plight->m_pAlphas[0];
+	l.rows[1]	= plight->m_pAlphas[128];
+	l.rows[2]	= plight->m_pAlphas[255];
+	l.sDepth	= plight->m_sAlphaDepth;
+	ps3_logf("[gpu scene] light table as a texture (depth %d, %u in use)",
+		(int)plight->m_sAlphaDepth, (unsigned)ms_lights.size());
+	return l.ptex;
+	}
+
+// Its vertices straight into the RSX's ring, as DrawTri_ZColorFog places
+// them: x and y cut to whole pixels (x at the pixel's middle, a row is
+// the one below y), z cut too. Depth: Postal's bigger z is nearer.
+static void DrawMesh(const Mesh& m)
+	{
+	unsigned	off;
+	gpu_vert_t*	pv	= GPU_TrisAlloc((int)m.nTris * 3, &off);
+	if (pv == NULL)
+		return;
+
+	const float*		P	= &ms_pts[(size_t)m.pt0 * 3];
+	const uint16_t*	T	= &ms_tris[(size_t)m.tri0 * 3];
+	const U8*			C	= &ms_cols[m.tri0];
+	int					n	= 0;
+	for (uint32_t t = 0; t < m.nTris; t++, T += 3)
+		{
+		if (T[0] >= m.nPts || T[1] >= m.nPts || T[2] >= m.nPts)
+			continue;
+		const float*	a	= P + T[0] * 3;
+		const float*	b	= P + T[1] * 3;
+		const float*	c	= P + T[2] * 3;
+		if (m.cull && ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) >= 0.0f)
+			continue;
+		const float	row	= (C[t] + 0.5f) / 256.0f;
+		const float*	abc[3]	= { a, b, c };
+		for (int k = 0; k < 3; k++, n++)
+			{
+			const float*	p	= abc[k];
+			float				z	= (float)(int16_t)p[2];
+			pv[n].x		= m.ox + (float)(int16_t)p[0] + 0.5f;
+			pv[n].y		= m.oy + (float)(int16_t)p[1] + 1.0f;
+			pv[n].z		= (32767.5f - z) / 32768.0f - 1.0f;
+			pv[n].w		= 1.0f;
+			pv[n].u		= z;
+			pv[n].v		= row;
+			pv[n].light	= m.fog;
+			pv[n].maxrow	= 0.0f;
+			pv[n].color	= 0xffffffffu;
+			}
+		}
+	if (n < 3)
+		return;
+
+	gpu_draw_t	d;
+	memset(&d, 0, sizeof(d));
+	d.tex				= m.plight;
+	d.prog			= GPU_PROG_TRI3D;
+	d.blend			= GPU_BLEND_NONE;
+	d.depth_test	= 1;
+	d.depth_write	= 1;
+	d.color_write	= 1;
+	d.stencil		= GPU_STENCIL_OFF;
+	GPU_Scissor2D(m.cx, m.cy, m.cw, m.ch);
+	GPU_TrisDraw(&d, off, n);
+	GPU_Scissor2D(0, 0, 0, 0);
+	ms_ulTris	+= (uint32_t)(n / 3);
 	}
 
 // The image as BMP8: itself, or a decompressed copy in imOut. A BMP8's
@@ -272,7 +426,7 @@ static Entry* GetEntry(RImage* pim, RImage* pimAlpha)
 static void Push(gpu_tex_t* ptex, float x, float y, float w, float h,
 	float u0, float v0, float u1, float v1, uint32_t rgba, int blend)
 	{
-	Item	it	= { ptex, x, y, w, h, u0, v0, u1, v1, rgba, blend };
+	Item	it	= { ptex, x, y, w, h, u0, v0, u1, v1, rgba, blend, ITEM_SPRITE, 0 };
 	ms_items.push_back(it);
 	}
 
@@ -320,10 +474,16 @@ static int Replay(int sx, int sy, int sw, int sh, int dx, int dy, int dw, int dh
 	int	wh	= (int)(ms_sViewH * fky + 0.5f);
 
 	GPU_Begin2D(wx, wy, ww, wh, ms_sViewX, ms_sViewY, ms_sViewW, ms_sViewH);
+	ms_ulTris	= 0;
 	for (size_t i = 0; i < ms_items.size(); i++)
 		{
 		const Item&	it	= ms_items[i];
-		GPU_DrawSprite(it.ptex, it.x, it.y, it.w, it.h, it.u0, it.v0, it.u1, it.v1, it.rgba, it.blend);
+		if (it.kind == ITEM_MESH)
+			DrawMesh(ms_meshes[it.mesh]);
+		else if (it.kind == ITEM_TREE)
+			GPU_ClearDepth2D((int)it.x, (int)it.y, (int)it.w, (int)it.h);
+		else
+			GPU_DrawSprite(it.ptex, it.x, it.y, it.w, it.h, it.u0, it.v0, it.u1, it.v1, it.rgba, it.blend);
 		}
 	GPU_End2D();
 	return 1;
@@ -358,6 +518,7 @@ void Ps3GpuScene_Begin(const void* pvHood, int16_t sViewX, int16_t sViewY,
 	ms_ulFrame++;
 	FreeTransient();
 	ms_items.clear();
+	ClearMeshes();
 	ms_sViewX	= sViewX;
 	ms_sViewY	= sViewY;
 	ms_sViewW	= sViewW;
@@ -383,10 +544,14 @@ void Ps3GpuScene_End(void)
 		}
 
 	if ((ms_ulFrame % 600) == 1)
+		{
 		ps3_logf("[gpu scene] %u sprites, %u of them this frame's, %u images as textures, "
 			"%u of %u KB of texture memory in use",
 			(unsigned)ms_items.size(), (unsigned)ms_transient.size(), (unsigned)ms_cache.size(),
 			GPU_TexMemUsed() >> 10, GPU_TexMemTotal() >> 10);
+		ps3_logf("[gpu scene] 3D on the RSX: %u meshes this frame, %u triangles drawn at the last presentation",
+			(unsigned)ms_meshes.size(), (unsigned)ms_ulTris);
+		}
 	}
 
 void Ps3GpuScene_Sprite(RImage* pim, RImage* pimAlpha, int16_t sX, int16_t sY, int16_t sAlpha)
@@ -490,6 +655,58 @@ void Ps3GpuScene_Piece(const U8* pu8, int32_t lPitch, int16_t sW, int16_t sH,
 	Push(ptex, sX, sY, sW, sH, 0, 0, sW, sH, GPU_RGBA(255, 255, 255, 255), GPU_BLEND_NONE);
 	}
 
+void Ps3GpuScene_Tree(int16_t sX, int16_t sY, int16_t sW, int16_t sH)
+	{
+	if (sW <= 0 || sH <= 0)
+		return;
+	Item	it	= { NULL, (float)sX, (float)sY, (float)sW, (float)sH, 0, 0, 0, 0, 0, 0, ITEM_TREE, 0 };
+	ms_items.push_back(it);
+	}
+
+void Ps3GpuScene_Mesh(const RP3d* ppts, int32_t lNumPts, const uint16_t* pTris, int16_t sNumTris,
+	const U8* pColors, int16_t sNumColors, const RAlpha* plight, int16_t sFogOffset,
+	int16_t sOffX, int16_t sOffY, int16_t sClipX, int16_t sClipY, int16_t sClipW, int16_t sClipH)
+	{
+	if (ppts == NULL || lNumPts <= 0 || pTris == NULL || sNumTris <= 0 || sClipW <= 0 || sClipH <= 0)
+		return;
+	gpu_tex_t*	ptex	= LightTex(plight);
+	if (ptex == NULL)
+		return;
+
+	Mesh	m;
+	m.pt0		= (uint32_t)(ms_pts.size() / 3);
+	m.nPts	= (uint32_t)lNumPts;
+	m.tri0	= (uint32_t)ms_cols.size();
+	m.nTris	= (uint32_t)sNumTris;
+	m.plight	= ptex;
+	m.fog		= (float)sFogOffset;
+	m.ox		= (float)sOffX;
+	m.oy		= (float)sOffY;
+	m.cx		= sClipX;
+	m.cy		= sClipY;
+	m.cw		= sClipW;
+	m.ch		= sClipH;
+	m.cull	= (plight == NULL);
+
+	size_t	p	= ms_pts.size();
+	ms_pts.resize(p + (size_t)lNumPts * 3);
+	for (int32_t i = 0; i < lNumPts; i++)
+		{
+		ms_pts[p + i * 3 + 0]	= ppts[i].x;
+		ms_pts[p + i * 3 + 1]	= ppts[i].y;
+		ms_pts[p + i * 3 + 2]	= ppts[i].z;
+		}
+	ms_tris.insert(ms_tris.end(), pTris, pTris + (size_t)sNumTris * 3);
+	size_t	c	= ms_cols.size();
+	ms_cols.resize(c + (size_t)sNumTris, 0);	// a triangle past the colors: 0, as on the SPU
+	if (pColors != NULL && sNumColors > 0)
+		memcpy(&ms_cols[c], pColors, (size_t)MIN(sNumColors, sNumTris));
+
+	Item	it	= { NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ITEM_MESH, (uint32_t)ms_meshes.size() };
+	ms_meshes.push_back(m);
+	ms_items.push_back(it);
+	}
+
 void Ps3GpuScene_Dirty(RImage* pim, int16_t sX, int16_t sY, int16_t sW, int16_t sH)
 	{
 	for (Cache::iterator i = ms_cache.lower_bound(Key(pim, (RImage*)NULL));
@@ -547,8 +764,14 @@ void Ps3GpuScene_Drop(void)
 	{
 	FreeTransient();
 	ms_items.clear();
+	ClearMeshes();
 	ms_bValid	= false;
 	ClearCache();
+	if (ms_pFlat != NULL)
+		{
+		GPU_TexFree(ms_pFlat);
+		ms_pFlat	= NULL;
+		}
 	ms_pvHood	= NULL;
 	}
 

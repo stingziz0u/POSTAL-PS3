@@ -1,0 +1,20 @@
+/* Postal-PS3 (patch 26): a 3D character's triangles on the RSX, as
+   RSPiX's DrawTri_ZColorFog (GREEN/3D/render.cpp): a flat triangle whose
+   pixels take their palette index from its color's row of the light table
+   (RAlpha), at the column of the fog offset plus the pixel's depth / 256
+   (the high byte of the 16-bit z), clamped to the row as on the SPU.
+     tc0.x  the pixel's z (Postal's units, interpolated as the CPU does)
+     tc0.y  (color + 0.5) / 256: the row
+     tc1.x  the fog offset (sLightOffset)
+   Unit 0 is the table (256 x 256, .r the index), unit 1 the palette. */
+#include "r3d_common.cgh"
+
+void main(float2 tc0 : TEXCOORD0, float4 tc1 : TEXCOORD1,
+          uniform sampler2D tex : TEXUNIT0, uniform sampler2D lut : TEXUNIT1,
+          out float4 oColor : COLOR)
+{
+    float idx = clamp(tc1.x + floor(tc0.x / 256.0), 0.0, 255.0);
+    float index = tex2D(tex, float2((idx + 0.5) / 256.0, tc0.y)).r;
+
+    oColor = Lut(lut, index, 0.0);
+}

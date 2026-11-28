@@ -1290,7 +1290,11 @@ if (g_bSceneDontBlit == false)
 			*ptransRender);		// The transformation.
 
 		// If there's no parent . . .
-		if (ps3Cur->m_psprParent == NULL)
+		if (ps3Cur->m_psprParent == NULL
+#ifdef PLATFORM_PS3
+			&& !ms_iPs3Gpu	// en el RSX: su profundidad se limpia ahi (patch 26)
+#endif
+			)
 			{
 			// Clear Z buffer for new 3D tree.
 			m_pipeline.m_pZB->Clear();
@@ -1400,6 +1404,19 @@ if (g_bSceneDontBlit == false)
 		// we do a += (see above (search for sLightOffset) ).
 		sLightOffset += ps3Cur->m_sBrightness + gsGlobalLightingAdjustment - sDirectRenderZ;
 
+#ifdef PLATFORM_PS3
+		// En el RSX (patch 26): el punto (0, 0) de los puntos transformados va
+		// en la pantalla en sPs3OffX/Y (lo mismo que el buffer de recorte y el
+		// rspBlitT de abajo), y el Z buffer en su rect. Un arbol nuevo limpia
+		// su profundidad ahi, se dibuje o no el padre (los hijos la usan).
+		int16_t	sPs3OffX	= sRenderX + sBlitX - m_pipeline.m_sCenX + sRadius;
+		int16_t	sPs3OffY	= sRenderY + sBlitY - m_pipeline.m_sCenY + sRadius;
+		int16_t	sPs3ZX	= sPs3OffX - sRenderOffX;
+		int16_t	sPs3ZY	= sPs3OffY - sRenderOffY;
+		if (ms_iPs3Gpu && ps3Cur->m_psprParent == NULL)
+			Ps3GpuScene_Tree(sPs3ZX, sPs3ZY, m_pipeline.m_pZB->m_sW, m_pipeline.m_pZB->m_sH);
+#endif
+
 		// Make sure we don't overrun the Z buffer . . .
 		// Note that m_pipeline.m_sCen? are in image coords (i.e., (0, 0) is
 		// the upper, left hand corner and (SCREEN_DIAMETER_FOR_3D, 
@@ -1417,6 +1434,22 @@ if (g_bSceneDontBlit == false)
 					sRenderX, sRenderY, sRenderOffX, sRenderOffY,
 					sLightOffset, plight,
 					sBlitX, sBlitY, sRadius, sDiameter, prcDstClip);
+				}
+			else if (ms_iPs3Gpu)
+				{
+				// Los triangulos al RSX (patch 26). Donde puede dibujar: lo que el
+				// rspBlitT llevaria a la pantalla (la caja de la esfera), dentro
+				// del Z buffer y de la vista.
+				RRect	rcPs3(sBlitX, sBlitY, m_pipeline.m_sW, m_pipeline.m_sH);
+				RRect	rcPs3Z(sPs3ZX, sPs3ZY, m_pipeline.m_pZB->m_sW, m_pipeline.m_pZB->m_sH);
+				if (rcPs3.ClipTo(&rcPs3Z) != -1 && rcPs3.ClipTo(prcDstClip) != -1)
+					{
+					Ps3GpuScene_Mesh(RPipeLine::ms_pPts, ps3Cur->m_psop->m_lNum,
+						ps3Cur->m_pmesh->m_pArray, ps3Cur->m_pmesh->m_sNum,
+						ps3Cur->m_ptex->m_pIndices, ps3Cur->m_ptex->m_sNum,
+						(g_GameSettings.m_s3dFog != FALSE) ? plight : NULL, sLightOffset,
+						sPs3OffX, sPs3OffY, rcPs3.sX, rcPs3.sY, rcPs3.sW, rcPs3.sH);
+					}
 				}
 			else
 				{

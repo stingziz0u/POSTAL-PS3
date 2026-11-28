@@ -81,7 +81,7 @@ open(path, 'w').write(asm)
 PYEOF
 }
 
-FPS="r3d_fp_world r3d_fp_smooth r3d_fp_rgba r3d_fp_color r3d_fp_pal r3d_fp_pal_smooth r3d_fp_sprite r3d_fp_pal_key r3d_fp_sprite_smooth r3d_fp_pal_key_smooth"
+FPS="r3d_fp_world r3d_fp_smooth r3d_fp_rgba r3d_fp_color r3d_fp_pal r3d_fp_pal_smooth r3d_fp_sprite r3d_fp_pal_key r3d_fp_sprite_smooth r3d_fp_pal_key_smooth r3d_fp_tri3d"
 for fp in $FPS; do
 	"$CGC" -quiet -profile fp40 -o "$TMP/$fp.asm" $fp.fcg
 	NoHalfRegs "$TMP/$fp.asm"

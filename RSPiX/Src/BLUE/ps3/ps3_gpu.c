@@ -42,6 +42,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <unistd.h>
 
 #include <ppu-types.h>
@@ -128,7 +129,7 @@ static void *vp_ucode;
 static rsxProgramConst *vp_mvp, *vp_params, *vp_texinfo, *vp_params2;
 
 enum { FP_WORLD, FP_SMOOTH, FP_RGBA, FP_COLOR, FP_PAL, FP_PAL_SMOOTH, FP_SPRITE, FP_PAL_KEY,
-	FP_SPRITE_SMOOTH, FP_PAL_KEY_SMOOTH, FP_COUNT };
+	FP_SPRITE_SMOOTH, FP_PAL_KEY_SMOOTH, FP_TRI3D, FP_COUNT };
 
 static rsxFragmentProgram *fp[FP_COUNT];
 static u32 fp_offset[FP_COUNT];
@@ -691,7 +692,7 @@ LoadPrograms(void)
 	static const unsigned char *const fp_data[FP_COUNT] = {
 		r3d_fp_world_fpo, r3d_fp_smooth_fpo, r3d_fp_rgba_fpo, r3d_fp_color_fpo,
 		r3d_fp_pal_fpo, r3d_fp_pal_smooth_fpo, r3d_fp_sprite_fpo, r3d_fp_pal_key_fpo,
-		r3d_fp_sprite_smooth_fpo, r3d_fp_pal_key_smooth_fpo
+		r3d_fp_sprite_smooth_fpo, r3d_fp_pal_key_smooth_fpo, r3d_fp_tri3d_fpo
 	};
 	u32 size;
 	void *ucode;
@@ -1675,12 +1676,13 @@ GPU_SetMatrix(const float *m)
 #endif
 }
 
+static void DrawPrepared(const gpu_draw_t *d, const gpu_vert_t *v, u32 off, int n);
+
 void
 GPU_DrawTris(const gpu_draw_t *d, const gpu_vert_t *v, int n)
 {
 	gpu_vert_t *dst;
 	u32 off;
-	float params[4], texinfo[4], params2[4];
 
 	if (!ready || !in_frame || n < 3)
 	{
@@ -1706,6 +1708,45 @@ GPU_DrawTris(const gpu_draw_t *d, const gpu_vert_t *v, int n)
 		n = clipped;
 	}
 
+	DrawPrepared(d, v, off, n);
+}
+
+/* [Postal] patch 26: vertices written by the caller straight into the
+   ring, not clipped (2D: w = 1, z inside -1..1; the viewport and the
+   scissor cut x and y). */
+gpu_vert_t *
+GPU_TrisAlloc(int n, unsigned *off)
+{
+	u32 o;
+	gpu_vert_t *p;
+
+	if (!ready || !in_frame || n < 3 || !off)
+	{
+		return NULL;
+	}
+
+	p = RingAlloc(n, &o);
+	*off = (unsigned)o;
+	return p;
+}
+
+void
+GPU_TrisDraw(const gpu_draw_t *d, unsigned off, int n)
+{
+	if (!ready || !in_frame || n < 3)
+	{
+		return;
+	}
+
+	DrawPrepared(d, NULL, (u32)off, n);
+}
+
+static void
+DrawPrepared(const gpu_draw_t *d, const gpu_vert_t *v, u32 off, int n)
+{
+	float params[4], texinfo[4], params2[4];
+
+	(void)v;
 	SetBlend(d->blend);
 	SetDepth(d->depth_test, d->depth_write);
 	SetColorWrite(d->color_write);
@@ -1762,6 +1803,21 @@ GPU_DrawTris(const gpu_draw_t *d, const gpu_vert_t *v, int n)
 			texinfo[2] = 1.0f / d->tex->w;
 			texinfo[3] = 1.0f / d->tex->h;
 			SetVec(vp_texinfo, st_texinfo, &st_texinfo_ok, texinfo);
+		}
+
+		d->tex->last_frame = frame_no;
+	}
+	else if (d->prog == GPU_PROG_TRI3D && d->tex)
+	{
+		/* [Postal] patch 26: the 3D characters, the light table in unit 0
+		   (nearest: it is indexes) */
+		SetFP(FP_TRI3D);
+		BindLut();
+
+		if (st_tex != d->tex)
+		{
+			BindTexture(0, &d->tex->gt, 0);
+			st_tex = d->tex;
 		}
 
 		d->tex->last_frame = frame_no;
@@ -2444,6 +2500,10 @@ GPU_TexUpdate8(gpu_tex_t *t, int x, int y, int w, int h, const uint8_t *index, i
 	}
 }
 
+/* the window of GPU_Begin2D (physical pixels) and the engine rect in it */
+static float b2d_px, b2d_py, b2d_pw, b2d_ph;
+static float b2d_sx, b2d_sy, b2d_sw = 1.0f, b2d_sh = 1.0f;
+
 void
 GPU_Begin2D(int wx, int wy, int ww, int wh, float sx, float sy, float sw, float sh)
 {
@@ -2458,6 +2518,16 @@ GPU_Begin2D(int wx, int wy, int ww, int wh, float sx, float sy, float sw, float 
 	kx = pic_w / scr_w;
 	ky = pic_h / scr_h;
 	SetViewportRect(pic_x + wx * kx, pic_y + wy * ky, ww * kx, wh * ky);
+
+	/* for GPU_Scissor2D / GPU_ClearDepth2D (patch 26) */
+	b2d_px = pic_x + wx * kx;
+	b2d_py = pic_y + wy * ky;
+	b2d_pw = ww * kx;
+	b2d_ph = wh * ky;
+	b2d_sx = sx;
+	b2d_sy = sy;
+	b2d_sw = sw;
+	b2d_sh = sh;
 
 	/* engine pixels of the source rect -> the window (clip -1..1, y up) */
 	memset(m, 0, sizeof(m));
@@ -2533,5 +2603,77 @@ GPU_DrawSprite(gpu_tex_t *t, float x, float y, float w, float h,
 void
 GPU_End2D(void)
 {
+	GPU_Scissor2D(0, 0, 0, 0);
 	GPU_End3D();
+}
+
+/* [Postal] patch 26: only (x, y, w, h) of the engine's pixels of the 2D
+   window is drawn; w <= 0: the whole window again. */
+void
+GPU_Scissor2D(int x, int y, int w, int h)
+{
+	float fx0, fy0, fx1, fy1;
+	int ix0, iy0, ix1, iy1, wx0, wy0, wx1, wy1;
+
+	if (!ready || !in_frame)
+	{
+		return;
+	}
+
+	wx0 = (int)b2d_px;
+	wy0 = (int)b2d_py;
+	wx1 = (int)(b2d_px + b2d_pw + 0.999f);
+	wy1 = (int)(b2d_py + b2d_ph + 0.999f);
+
+	if (w <= 0 || h <= 0)
+	{
+		ix0 = wx0; iy0 = wy0; ix1 = wx1; iy1 = wy1;
+	}
+	else
+	{
+		fx0 = b2d_px + (x - b2d_sx) * b2d_pw / b2d_sw;
+		fy0 = b2d_py + (y - b2d_sy) * b2d_ph / b2d_sh;
+		fx1 = b2d_px + (x + w - b2d_sx) * b2d_pw / b2d_sw;
+		fy1 = b2d_py + (y + h - b2d_sy) * b2d_ph / b2d_sh;
+		ix0 = (int)floorf(fx0);
+		iy0 = (int)floorf(fy0);
+		ix1 = (int)ceilf(fx1);
+		iy1 = (int)ceilf(fy1);
+
+		if (ix0 < wx0) ix0 = wx0;
+		if (iy0 < wy0) iy0 = wy0;
+		if (ix1 > wx1) ix1 = wx1;
+		if (iy1 > wy1) iy1 = wy1;
+	}
+
+	if (ix0 < 0) ix0 = 0;
+	if (iy0 < 0) iy0 = 0;
+	if (ix1 > (int)disp_w) ix1 = (int)disp_w;
+	if (iy1 > (int)disp_h) iy1 = (int)disp_h;
+
+	if (ix1 <= ix0 || iy1 <= iy0)
+	{
+		/* nothing: an empty scissor */
+		ix1 = ix0;
+		iy1 = iy0;
+	}
+
+	rsxSetScissor(ctx, (u16)ix0, (u16)iy0, (u16)(ix1 - ix0), (u16)(iy1 - iy0));
+}
+
+/* [Postal] patch 26: the depth of (x, y, w, h) of the 2D window back to
+   the far end (a 3D character's own Z buffer, cleared for each one). */
+void
+GPU_ClearDepth2D(int x, int y, int w, int h)
+{
+	if (!ready || !in_frame || w <= 0 || h <= 0)
+	{
+		return;
+	}
+
+	GPU_Scissor2D(x, y, w, h);
+	SetDepth(1, 1);
+	rsxSetClearDepthStencil(ctx, 0xffffff00u);
+	rsxClearSurface(ctx, GCM_CLEAR_Z | GCM_CLEAR_S);
+	GPU_Scissor2D(0, 0, 0, 0);
 }

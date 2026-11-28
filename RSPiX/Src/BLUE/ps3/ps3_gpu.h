@@ -78,7 +78,8 @@ enum
 {
 	GPU_PROG_WORLD,       /* palette textures through the colormaps */
 	GPU_PROG_COLOR,       /* vertex color only (tex ignored) */
-	GPU_PROG_SPRITE       /* [Postal] palette sprite, coverage/alpha in the texture */
+	GPU_PROG_SPRITE,      /* [Postal] palette sprite, coverage/alpha in the texture */
+	GPU_PROG_TRI3D        /* [Postal] 3D character: tex = light table, u = z, v = row, light = fog offset */
 };
 
 typedef struct
@@ -202,6 +203,13 @@ void GPU_Begin2D(int wx, int wy, int ww, int wh, float sx, float sy, float sw, f
 void GPU_DrawSprite(gpu_tex_t *t, float x, float y, float w, float h,
 		float u0, float v0, float u1, float v1, uint32_t rgba, int blend);
 void GPU_End2D(void);
+/* [Postal] patch 26, inside GPU_Begin2D/End2D, engine pixels: */
+void GPU_Scissor2D(int x, int y, int w, int h);      /* w <= 0: the whole window */
+void GPU_ClearDepth2D(int x, int y, int w, int h);   /* depth back to the far end there */
+/* Vertices straight into the ring (not clipped: w = 1, z in -1..1), then
+   drawn with GPU_TrisDraw (n may be less than allocated). */
+gpu_vert_t *GPU_TrisAlloc(int n, unsigned *off);
+void GPU_TrisDraw(const gpu_draw_t *d, unsigned off, int n);
 
 /* The pixels of this index (-1: none) of the 8 bit screen are left out
    of GPU_DrawScreen*: what the RSX drew before shows there. */

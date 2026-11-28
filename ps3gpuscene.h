@@ -46,6 +46,17 @@ void Ps3GpuScene_Piece(const U8* pu8, int32_t lPitch, int16_t sW, int16_t sH,
 // texture again where it changed.
 void Ps3GpuScene_Dirty(RImage* pim, int16_t sX, int16_t sY, int16_t sW, int16_t sH);
 
+// Patch 26, the 3D on the RSX. A new 3D tree (a sprite without parent):
+// its own depth, cleared in the Z buffer's rect (screen pixels).
+void Ps3GpuScene_Tree(int16_t sX, int16_t sY, int16_t sW, int16_t sH);
+// A 3D sprite's triangles: the points already through the pipeline
+// (RPipeLine::ms_pPts), 3 indexes and a color per triangle, the light
+// table (NULL: no fog, the color as is, back faces culled), the screen
+// position of point (0, 0) and the rect it may draw in.
+void Ps3GpuScene_Mesh(const RP3d* ppts, int32_t lNumPts, const uint16_t* pTris, int16_t sNumTris,
+	const U8* pColors, int16_t sNumColors, const RAlpha* plight, int16_t sFogOffset,
+	int16_t sOffX, int16_t sOffY, int16_t sClipX, int16_t sClipY, int16_t sClipW, int16_t sClipH);
+
 // Out of the level: nothing more to show, the textures go.
 void Ps3GpuScene_Drop(void);
 
