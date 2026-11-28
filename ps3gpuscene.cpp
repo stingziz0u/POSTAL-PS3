@@ -41,6 +41,7 @@
 #include <map>
 #include <vector>
 #include <string.h>
+#include <sys/systime.h>
 
 // Bdisp.cpp
 extern U8*	PS3_Display_Buffer(void);
@@ -88,7 +89,7 @@ struct Item
 // A 3D sprite's triangles (patch 26).
 struct Mesh
 	{
-	uint32_t	pt0, nPts;			// in ms_pts (x, y, z each)
+	uint32_t	pt0, nPts;			// in ms_pts (4 each: screen x, y, clip z, z)
 	uint32_t	tri0, nTris;		// in ms_tris (3 each) and ms_cols (1 each)
 	gpu_tex_t*	plight;			// its light table
 	float			fog;				// fog offset
@@ -125,6 +126,9 @@ std::vector<U8>			ms_cols;
 std::map<const RAlpha*, Light>	ms_lights;
 gpu_tex_t*					ms_pFlat;			// no fog: row c is all c
 uint32_t					ms_ulTris;			// triangles drawn (the log)
+uint64_t					ms_ullReplayUs;	// presentation's time (the log, patch 27)
+uint64_t					ms_ullMeshUs;		// of it, the 3D's vertices
+uint32_t					ms_ulReplays;
 void							(*ms_pfnSnap)(void);	// renders the scene again (play.cpp)
 
 }	// namespace
@@ -217,9 +221,27 @@ static gpu_tex_t* LightTex(const RAlpha* plight)
 	return l.ptex;
 	}
 
+// RSPiX's int16_t(x) (toward zero) without going through an integer: on
+// the PPU each float -> int -> float is two load-hit-store stalls (the
+// value goes to memory and back), and the 3D did three per vertex
+// (patch 27). Exact while |x| < 2^22.
+// (c + 0.5) / 256 for each color: an int -> float is a load-hit-store too.
+static float	ms_afRow[256];
+
+static inline float TruncF(float x)
+	{
+	const float	M	= 12582912.0f;	// 1.5 * 2^23
+	float	a	= x < 0.0f ? -x : x;
+	float	r	= (a + M) - M;			// to the nearest
+	if (r > a)
+		r	-= 1.0f;
+	return x < 0.0f ? -r : r;
+	}
+
 // Its vertices straight into the RSX's ring, as DrawTri_ZColorFog places
 // them: x and y cut to whole pixels (x at the pixel's middle, a row is
-// the one below y), z cut too. Depth: Postal's bigger z is nearer.
+// the one below y), z cut too. Depth: Postal's bigger z is nearer. The
+// points come ready (Ps3GpuScene_Mesh): here only copies.
 static void DrawMesh(const Mesh& m)
 	{
 	unsigned	off;
@@ -227,7 +249,7 @@ static void DrawMesh(const Mesh& m)
 	if (pv == NULL)
 		return;
 
-	const float*		P	= &ms_pts[(size_t)m.pt0 * 3];
+	const float*		P	= &ms_pts[(size_t)m.pt0 * 4];
 	const uint16_t*	T	= &ms_tris[(size_t)m.tri0 * 3];
 	const U8*			C	= &ms_cols[m.tri0];
 	int					n	= 0;
@@ -235,22 +257,21 @@ static void DrawMesh(const Mesh& m)
 		{
 		if (T[0] >= m.nPts || T[1] >= m.nPts || T[2] >= m.nPts)
 			continue;
-		const float*	a	= P + T[0] * 3;
-		const float*	b	= P + T[1] * 3;
-		const float*	c	= P + T[2] * 3;
+		const float*	a	= P + T[0] * 4;
+		const float*	b	= P + T[1] * 4;
+		const float*	c	= P + T[2] * 4;
 		if (m.cull && ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) >= 0.0f)
 			continue;
-		const float	row	= (C[t] + 0.5f) / 256.0f;
+		const float	row	= ms_afRow[C[t]];
 		const float*	abc[3]	= { a, b, c };
 		for (int k = 0; k < 3; k++, n++)
 			{
 			const float*	p	= abc[k];
-			float				z	= (float)(int16_t)p[2];
-			pv[n].x		= m.ox + (float)(int16_t)p[0] + 0.5f;
-			pv[n].y		= m.oy + (float)(int16_t)p[1] + 1.0f;
-			pv[n].z		= (32767.5f - z) / 32768.0f - 1.0f;
+			pv[n].x		= p[0];
+			pv[n].y		= p[1];
+			pv[n].z		= p[2];
 			pv[n].w		= 1.0f;
-			pv[n].u		= z;
+			pv[n].u		= p[3];
 			pv[n].v		= row;
 			pv[n].light	= m.fog;
 			pv[n].maxrow	= 0.0f;
@@ -473,19 +494,26 @@ static int Replay(int sx, int sy, int sw, int sh, int dx, int dy, int dw, int dh
 	int	ww	= (int)(ms_sViewW * fkx + 0.5f);
 	int	wh	= (int)(ms_sViewH * fky + 0.5f);
 
+	uint64_t	ullT0	= sysGetSystemTime();
 	GPU_Begin2D(wx, wy, ww, wh, ms_sViewX, ms_sViewY, ms_sViewW, ms_sViewH);
 	ms_ulTris	= 0;
 	for (size_t i = 0; i < ms_items.size(); i++)
 		{
 		const Item&	it	= ms_items[i];
 		if (it.kind == ITEM_MESH)
+			{
+			uint64_t	ullM	= sysGetSystemTime();
 			DrawMesh(ms_meshes[it.mesh]);
+			ms_ullMeshUs	+= sysGetSystemTime() - ullM;
+			}
 		else if (it.kind == ITEM_TREE)
 			GPU_ClearDepth2D((int)it.x, (int)it.y, (int)it.w, (int)it.h);
 		else
 			GPU_DrawSprite(it.ptex, it.x, it.y, it.w, it.h, it.u0, it.v0, it.u1, it.v1, it.rgba, it.blend);
 		}
 	GPU_End2D();
+	ms_ullReplayUs	+= sysGetSystemTime() - ullT0;
+	ms_ulReplays++;
 	return 1;
 	}
 
@@ -551,6 +579,12 @@ void Ps3GpuScene_End(void)
 			GPU_TexMemUsed() >> 10, GPU_TexMemTotal() >> 10);
 		ps3_logf("[gpu scene] 3D on the RSX: %u meshes this frame, %u triangles drawn at the last presentation",
 			(unsigned)ms_meshes.size(), (unsigned)ms_ulTris);
+		if (ms_ulReplays > 0)
+			ps3_logf("[gpu scene] the scene to the RSX takes %.2f ms a frame (PPU), %.2f of it the 3D's vertices",
+				ms_ullReplayUs / 1000.0 / ms_ulReplays, ms_ullMeshUs / 1000.0 / ms_ulReplays);
+		ms_ullReplayUs	= 0;
+		ms_ullMeshUs	= 0;
+		ms_ulReplays	= 0;
 		}
 	}
 
@@ -672,9 +706,12 @@ void Ps3GpuScene_Mesh(const RP3d* ppts, int32_t lNumPts, const uint16_t* pTris, 
 	gpu_tex_t*	ptex	= LightTex(plight);
 	if (ptex == NULL)
 		return;
+	if (ms_afRow[255] == 0.0f)
+		for (int c = 0; c < 256; c++)
+			ms_afRow[c]	= (c + 0.5f) / 256.0f;
 
 	Mesh	m;
-	m.pt0		= (uint32_t)(ms_pts.size() / 3);
+	m.pt0		= (uint32_t)(ms_pts.size() / 4);
 	m.nPts	= (uint32_t)lNumPts;
 	m.tri0	= (uint32_t)ms_cols.size();
 	m.nTris	= (uint32_t)sNumTris;
@@ -688,13 +725,17 @@ void Ps3GpuScene_Mesh(const RP3d* ppts, int32_t lNumPts, const uint16_t* pTris, 
 	m.ch		= sClipH;
 	m.cull	= (plight == NULL);
 
+	// Each point once, ready for its vertices (a point is in ~6 triangles).
 	size_t	p	= ms_pts.size();
-	ms_pts.resize(p + (size_t)lNumPts * 3);
-	for (int32_t i = 0; i < lNumPts; i++)
+	ms_pts.resize(p + (size_t)lNumPts * 4);
+	float*	pf	= &ms_pts[p];
+	for (int32_t i = 0; i < lNumPts; i++, pf += 4)
 		{
-		ms_pts[p + i * 3 + 0]	= ppts[i].x;
-		ms_pts[p + i * 3 + 1]	= ppts[i].y;
-		ms_pts[p + i * 3 + 2]	= ppts[i].z;
+		float	z	= TruncF(ppts[i].z);
+		pf[0]	= m.ox + TruncF(ppts[i].x) + 0.5f;
+		pf[1]	= m.oy + TruncF(ppts[i].y) + 1.0f;
+		pf[2]	= (32767.5f - z) / 32768.0f - 1.0f;
+		pf[3]	= z;
 		}
 	ms_tris.insert(ms_tris.end(), pTris, pTris + (size_t)sNumTris * 3);
 	size_t	c	= ms_cols.size();
